@@ -72,7 +72,7 @@ kbd { font: inherit; font-size: .78em; border: 1px solid var(--rule-strong); bor
 .rail button.is-active kbd { background: var(--signal); color: var(--on-signal); border-color: var(--signal); }
 .rail button:disabled { cursor: not-allowed; opacity: .45; }
 .rail button .done { margin-left: auto; color: var(--led); font-size: 12px; }
-.rail-foot { position: sticky; top: calc(40px + 5 * 51px); padding: 16px 18px; font-size: 12px; color: var(--dim); line-height: 1.7; }
+.rail-foot { position: sticky; top: calc(40px + 6 * 51px + 2px); padding: 16px 18px; font-size: 12px; color: var(--dim); line-height: 1.7; }
 .rail-foot p { margin: 0 0 12px; }
 .linkish { background: none; border: 0; padding: 0; font: inherit; color: var(--ink); text-decoration: underline; text-decoration-color: var(--signal); text-underline-offset: 3px; cursor: pointer; }
 .linkish:hover { color: var(--signal-ink); }
@@ -208,8 +208,8 @@ pre.tex { max-height: 320px; overflow: auto; background: var(--term-bg); color: 
   .frame { grid-template-columns: minmax(0, 1fr); border: 0; }
   .statusbar { height: 46px; }
   .rail { position: sticky; top: 46px; z-index: 40; border-right: 0; border-bottom: 1px solid var(--rule-strong); }
-  .rail ol { position: static; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); }
-  .rail button { padding: 11px 8px; min-height: 44px; border-bottom: 0; border-right: 1px solid var(--rule); font-size: 13px; gap: 6px; justify-content: center; }
+  .rail ol { position: static; display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); }
+  .rail button { padding: 11px 4px; min-height: 44px; border-bottom: 0; border-right: 1px solid var(--rule); font-size: 13px; gap: 6px; justify-content: center; }
   .rail button.is-active { box-shadow: inset 0 -3px 0 var(--signal); }
   .rail kbd, .rail button .done { display: none; }
   .rail-foot { display: none; }
@@ -382,3 +382,29 @@ dialog#cmp::backdrop { background: rgba(10, 12, 14, .7); }
 .sg-yes { color: var(--led); }
 .sg .row { margin-top: 8px; }
 .sg-form textarea { margin-top: 2px; }
+
+/* ---------- home ---------- */
+.sr { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+.nameplate a { color: inherit; text-decoration: none; display: block; }
+.nameplate a:hover span:first-child { color: var(--signal-ink); }
+.nameplate a:hover span:last-child { -webkit-text-stroke-color: var(--signal-ink); }
+.sb-id:hover { background: var(--panel-2); }
+.rail .home-item button { border-bottom: 2px solid var(--rule-strong); }
+.hsec { margin-top: 30px; padding-top: 4px; }
+.hsec > h3 { font-family: "Big Shoulders Display", "Arial Narrow", sans-serif; font-weight: 800; font-size: 26px; text-transform: none; margin: 0 0 10px; border-bottom: 1px solid var(--rule-strong); padding-bottom: 4px; }
+.past { list-style: none; margin: 0; padding: 0; }
+.past-row { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px 16px; padding: 12px 0; border-top: 1px solid var(--rule); }
+.past-row:first-child { border-top: 0; }
+.past-main { min-width: 0; flex: 1 1 240px; }
+.past-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.chips-ui { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
+.chips-ui li { font-size: 13px; padding: 3px 10px; border: 1px solid var(--rule-strong); background: var(--panel); }
+.hlist { list-style: none; margin: 0; padding: 0; }
+.hrow { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr) auto; gap: 6px 12px; align-items: center; padding: 8px 0; border-top: 1px solid var(--rule); }
+.hrow:first-child { border-top: 0; }
+.hrow input { padding: 6px 10px; font-size: 15px; }
+.hrow.ro { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; font-size: 14px; }
+.hrow.ro .dim.small { margin-left: auto; white-space: nowrap; }
+.hrow.bank-row { grid-template-columns: minmax(0, 1fr) auto; align-items: start; }
+.hrow.bank-row ul { margin: 4px 0 0; padding-left: 18px; font-size: 14px; }
+@media (max-width: 560px) { .hrow { grid-template-columns: minmax(0, 1fr) auto; } .hrow input { grid-column: 1 / -1; grid-row: 2; } }

@@ -81,11 +81,11 @@ export default {
         const on = body.cloudSave ? 1 : 0;
         await env.DB.prepare("UPDATE users SET cloud_save = ? WHERE id = ?").bind(on, user.id).run();
         // Without a saved record a live site can't be built, so turning this off also takes the site down.
-        if (!on) { await env.DB.prepare("DELETE FROM user_data WHERE user_id = ?").bind(user.id).run(); await env.DB.prepare("UPDATE sites SET published = 0, frozen_html = '' WHERE user_id = ?").bind(user.id).run(); }
+        if (!on) { await env.DB.prepare("DELETE FROM user_data WHERE user_id = ?").bind(user.id).run(); await env.DB.prepare("DELETE FROM saved_resumes WHERE user_id = ?").bind(user.id).run(); await env.DB.prepare("UPDATE sites SET published = 0, frozen_html = '' WHERE user_id = ?").bind(user.id).run(); }
         return json(200, await describe(env, { ...user, cloud_save: on }));
       }
       if (path === "/api/me" && request.method === "DELETE") {
-        for (const t of ["sites", "user_data", "usage", "sessions", "login_codes", "identities"]) await env.DB.prepare("DELETE FROM " + t + " WHERE user_id = ?").bind(user.id).run();
+        for (const t of ["sites", "user_data", "saved_resumes", "usage", "sessions", "login_codes", "identities"]) await env.DB.prepare("DELETE FROM " + t + " WHERE user_id = ?").bind(user.id).run();
         await env.DB.prepare("DELETE FROM email_codes WHERE email = ?").bind((user.email || "").toLowerCase()).run();
         await env.DB.prepare("DELETE FROM users WHERE id = ?").bind(user.id).run();
         return json(200, { ok: true });
@@ -108,17 +108,42 @@ export default {
         await refreshSnapshot(env, user);
         return json(200, { ok: true, updatedAt: now });
       }
+      // ----- resumes the person has made (job postings are never stored) -----
+      if (path === "/api/me/resumes" && request.method === "GET") {
+        const r = await env.DB.prepare("SELECT data FROM saved_resumes WHERE user_id = ? ORDER BY updated_at DESC LIMIT ?").bind(user.id, MAX_SAVED).all();
+        return json(200, { items: (r.results || []).map(x => { try { return JSON.parse(x.data); } catch { return null; } }).filter(Boolean) });
+      }
+      const rm = path.match(/^\/api\/me\/resumes\/([A-Za-z0-9_-]{6,40})$/);
+      if (rm && request.method === "PUT") {
+        if (!user.cloud_save) return json(409, { error: "cloud_save_off" });
+        const item = cleanSaved(body.item, rm[1]);
+        if (!item) return json(400, { error: "bad_request" });
+        const data = JSON.stringify(item);
+        if (data.length > 120_000) return json(413, { error: "too_large" });
+        const now = Date.now();
+        await env.DB.prepare("INSERT INTO saved_resumes (user_id, id, data, created_at, updated_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT(user_id, id) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at")
+          .bind(user.id, rm[1], data, item.at || now, now).run();
+        // Keep the newest ones only.
+        await env.DB.prepare("DELETE FROM saved_resumes WHERE user_id = ? AND id NOT IN (SELECT id FROM saved_resumes WHERE user_id = ? ORDER BY updated_at DESC LIMIT ?)").bind(user.id, user.id, MAX_SAVED).run();
+        return json(200, { ok: true });
+      }
+      if (rm && request.method === "DELETE") {
+        await env.DB.prepare("DELETE FROM saved_resumes WHERE user_id = ? AND id = ?").bind(user.id, rm[1]).run();
+        return json(200, { ok: true });
+      }
       if (path === "/api/me/site" && request.method === "GET") return json(200, await getSite(env, user, url.origin));
       if (path === "/api/me/site" && request.method === "PUT") { const r = await saveSite(env, user, body, url.origin); return json(r.status || 200, r); }
       if (path === "/api/me/export" && request.method === "GET") {
         const d = await env.DB.prepare("SELECT verified, resume, bank, facts, updated_at FROM user_data WHERE user_id = ?").bind(user.id).first();
         const u = await env.DB.prepare("SELECT task, created_at FROM usage WHERE user_id = ? ORDER BY created_at").bind(user.id).all();
         const site = await getSite(env, user, url.origin);
+        const saved = await env.DB.prepare("SELECT data FROM saved_resumes WHERE user_id = ? ORDER BY updated_at DESC").bind(user.id).all();
         return json(200, {
           exportedAt: new Date().toISOString(),
           account: { provider: user.provider, email: user.email, name: user.name, plan: user.plan, rememberProfile: !!user.cloud_save, siteSubscriptionUntil: site.until, createdAt: new Date(user.created_at).toISOString() },
           website: site.site,
           profile: d ? { verified: JSON.parse(d.verified), resume: JSON.parse(d.resume), experienceBank: JSON.parse(d.bank), confirmedDetails: JSON.parse(d.facts), updatedAt: new Date(d.updated_at).toISOString() } : null,
+          savedResumes: (saved.results || []).map(x => JSON.parse(x.data)),
           usage: (u.results || []).map(r => ({ task: r.task, at: new Date(r.created_at).toISOString() }))
         });
       }
@@ -211,6 +236,24 @@ const cleanEntry = e => {
   const s = (v, n) => String(v ?? "").slice(0, n);
   return { kind: s(e && e.kind, 20), heading: s(e && e.heading, 160), subheading: s(e && e.subheading, 200), tools: s(e && e.tools, 200), date: s(e && e.date, 60), location: s(e && e.location, 80), bullets: (Array.isArray(e && e.bullets) ? e.bullets.slice(0, 12) : []).map(b => s(b, 600)) };
 };
+
+// A saved tailored resume: the resume itself plus the small summaries needed to show it again.
+const MAX_SAVED = 30;
+function cleanSaved(x, id) {
+  if (!x || typeof x !== "object") return null;
+  const s = (v, n) => String(v ?? "").slice(0, n);
+  const arr = (v, n) => (Array.isArray(v) ? v.slice(0, n) : []);
+  const resume = cleanResume(x.resume);
+  if (!resume) return null;
+  const list = v => arr(v, 40).map(i => (typeof i === "string" ? s(i, 300) : i && typeof i === "object" ? Object.fromEntries(Object.entries(i).slice(0, 6).map(([k, val]) => [s(k, 30), typeof val === "number" || typeof val === "boolean" || val === null ? val : s(val, 600)])) : null)).filter(i => i !== null);
+  const g = x.gap && typeof x.gap === "object" ? x.gap : {};
+  return {
+    id, at: Number.isFinite(+x.at) ? +x.at : Date.now(), role: s(x.role, 160), company: s(x.company, 160), resume,
+    changes: list(x.changes), cut: list(x.cut), warnings: list(x.warnings), findings: list(x.findings), yes: list(x.yes), suggestions: list(x.suggestions), added: list(x.added),
+    gap: { role: s(g.role, 160), company: s(g.company, 160), required: list(g.required), preferred: list(g.preferred), tools: list(g.tools), keywords: list(g.keywords), matched: list(g.matched), possibly_true: list(g.possibly_true), not_true: list(g.not_true), strengthen: list(g.strengthen) },
+    answers: x.answers && typeof x.answers === "object" ? Object.fromEntries(Object.entries(x.answers).slice(0, 40).map(([k, v]) => [s(k, 160), { yes: v && v.yes === true ? true : v && v.yes === false ? false : null, ev: s(v && v.ev, 300) }])) : {}
+  };
+}
 
 function cleanResume(r) {
   const s = (v, n) => String(v ?? "").slice(0, n);

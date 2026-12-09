@@ -57,7 +57,16 @@ with sync_playwright() as p:
 
     # A fresh visitor can only use step 1.
     dis = pg.evaluate("[...document.querySelectorAll('#steps button')].map(b => b.disabled)")
-    ok("only step 1 is open before a resume is read", dis == [False, True, True, True, True], dis)
+    ok("only Home and step 1 are open before a resume is read", dis == [False, False, True, True, True, True], dis)
+    ok("JB-27 is gone from the top bar", "JB" not in pg.inner_text(".statusbar"))
+    ok("a new visitor starts on step 1", pg.is_visible("#p1"))
+    pg.click("#homeLink"); ok("'Resume Tailor' in the top bar goes home", pg.is_visible("#p0") and pg.url.endswith("#home"))
+    ok("home tells a new visitor where to start", "Start with your resume" in pg.inner_text("#homeActions"))
+    pg.click('[data-home-go="1"]'); ok("home's start button goes to step 1", pg.is_visible("#p1"))
+    pg.click("#titleLink"); ok("the big title goes home too", pg.is_visible("#p0"))
+    pg.keyboard.press("1"); pg.keyboard.press("h"); ok("key H goes home", pg.is_visible("#p0"))
+    ok("every control has a readable name (home)", not pg.evaluate(UNNAMED), pg.evaluate(UNNAMED))
+    pg.click('[data-go="1"]')
     pg.keyboard.press("3"); ok("shortcut to a locked step does nothing", pg.is_visible("#p1") and not pg.is_visible("#p3"))
     ok("every control has a readable name (step 1)", not pg.evaluate(UNNAMED), pg.evaluate(UNNAMED))
     ok("skip link points at the tool", pg.get_attribute(".skip", "href") == "#work" and pg.locator("#work").count() == 1)

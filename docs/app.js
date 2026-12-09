@@ -11,7 +11,7 @@ import { API_BASE } from "./config.js";
 // The record (resume, verified skills, added experience, confirmed details) is the core of the tool.
 // It lives in this browser, and for signed-in users with "Remember my profile" on, on the server too.
 const KEY = "resumeTailor.v1", TOKEN = "resumeTailor.token";
-const blank = () => ({ step: 1, major: "", text: "", resume: null, groups: null, checks: {}, verified: [], bank: [], facts: [], job: "", gap: null, answers: {}, strong: {}, result: null, site: null, profileAt: 0 });
+const blank = () => ({ step: 1, major: "", text: "", resume: null, groups: null, checks: {}, verified: [], bank: [], facts: [], job: "", gap: null, answers: {}, strong: {}, result: null, site: null, profileAt: 0, history: [] });
 let S = blank();
 try { const raw = localStorage.getItem(KEY); if (raw) S = { ...blank(), ...JSON.parse(raw) }; } catch {}
 const $ = id => document.getElementById(id);
@@ -137,9 +137,29 @@ async function pullProfile() {
       for (const v of S.verified) S.checks[v.skill] = { on: true, ev: v.where };
       S.profileAt = d.updatedAt; save(false);
       setMsg("Loaded your saved profile.");
-      go(S.step);
+      go(S.step, { replace: true });
     } else if (!localEmpty) pushProfile();
   } catch {}
+  await pullResumes();
+}
+// Resumes made on any device: the newest copy of each wins; ones only in this browser are uploaded.
+async function pullResumes() {
+  if (!me || !me.user.cloudSave) return;
+  try {
+    const d = await api("/api/me/resumes");
+    const byId = new Map((S.history || []).map(x => [x.id, x]));
+    const server = new Set();
+    for (const it of d.items || []) { server.add(it.id); const mine = byId.get(it.id); if (!mine || (it.updated || it.at || 0) >= (mine.updated || mine.at || 0)) byId.set(it.id, { ...(mine || {}), ...it }); }
+    S.history = [...byId.values()].sort((a, b) => (b.updated || b.at || 0) - (a.updated || a.at || 0)).slice(0, HISTORY_MAX);
+    save(false);
+    for (const it of S.history) if (!server.has(it.id)) pushResume(it);
+    if (S.step === 0) renderHome();
+  } catch {}
+}
+async function pushResume(it) {
+  if (!me || !me.user.cloudSave || !it) return;
+  const { job, ...rest } = it; // the posting stays in this browser
+  try { await api("/api/me/resumes/" + encodeURIComponent(it.id), { method: "PUT", body: { item: rest } }); } catch {}
 }
 async function handleLoginReturn() {
   const m = location.hash.match(/^#login=([A-Za-z0-9_-]+)/), err = location.hash.match(/^#login_error=(\w+)/);
@@ -346,18 +366,21 @@ function zipFiles(files) {
 
 /* ================= steps ================= */
 const NAMES = ["Resume", "Record", "Job", "Result", "Website"];
-function canGo(n) { return n === 1 || (n === 2 && !!S.resume) || (n === 3 && !!S.resume && S.verified.length > 0) || (n === 4 && !!S.result) || (n === 5 && !!S.resume); }
+function canGo(n) { return n === 0 || n === 1 || (n === 2 && !!S.resume) || (n === 3 && !!S.resume && S.verified.length > 0) || (n === 4 && !!S.result) || (n === 5 && !!S.resume); }
 // Steps are in the browser history, so Back and Forward move between them.
 function go(n, opt = {}) {
   if (!canGo(n)) return;
   const moved = S.step !== n;
   S.step = n; save(false);
   if (!opt.fromHistory && !/^#login/.test(location.hash)) {
-    try { if (moved && !opt.replace) history.pushState({ step: n }, "", "#step-" + n); else history.replaceState({ step: n }, "", "#step-" + n); } catch {}
+    const hash = n === 0 ? "#home" : "#step-" + n;
+    try { if (moved && !opt.replace) history.pushState({ step: n }, "", hash); else history.replaceState({ step: n }, "", hash); } catch {}
   }
-  for (let i = 1; i <= 5; i++) $("p" + i).hidden = i !== n;
+  for (let i = 0; i <= 5; i++) $("p" + i).hidden = i !== n;
   const done = [!!S.resume, S.verified.length > 0, !!S.gap, !!S.result, !!(S.site && S.site.copy)];
-  $("steps").innerHTML = NAMES.map((t, i) => '<li><button type="button" data-go="' + (i + 1) + '"' + (i + 1 === n ? ' class="is-active" aria-current="step"' : "") + (canGo(i + 1) ? "" : " disabled") + "><kbd>" + (i + 1) + "</kbd>" + t + (done[i] && i + 1 !== n ? '<span class="done" aria-label="done">ok</span>' : "") + "</button></li>").join("");
+  $("steps").innerHTML = '<li class="home-item"><button type="button" data-go="0"' + (n === 0 ? ' class="is-active" aria-current="page"' : "") + '><kbd>H</kbd>Home</button></li>' +
+    NAMES.map((t, i) => '<li><button type="button" data-go="' + (i + 1) + '"' + (i + 1 === n ? ' class="is-active" aria-current="step"' : "") + (canGo(i + 1) ? "" : " disabled") + "><kbd>" + (i + 1) + "</kbd>" + t + (done[i] && i + 1 !== n ? '<span class="done" aria-label="done">ok</span>' : "") + "</button></li>").join("");
+  if (n === 0) renderHome();
   if (n === 1) renderReadChecks();
   if (n === 2) { renderSkills(); renderBank(); }
   if (n === 3) renderGap();
@@ -367,8 +390,110 @@ function go(n, opt = {}) {
   // When the person moved on, bring the new step's heading into view and give it focus.
   if (moved && !opt.replace) { const hd = $("p" + n).querySelector("h2"); if (hd.getBoundingClientRect().top < 0) hd.scrollIntoView({ block: "start" }); hd.focus({ preventScroll: true }); }
 }
-window.addEventListener("popstate", e => { const n = e.state && e.state.step; if (n && canGo(n)) go(n, { fromHistory: true }); });
+window.addEventListener("popstate", e => { const n = e.state ? e.state.step : (location.hash === "#home" ? 0 : null); if (n != null && canGo(n)) go(n, { fromHistory: true }); });
+for (const id of ["homeLink", "titleLink"]) $(id).addEventListener("click", e => { e.preventDefault(); go(0); });
 $("steps").addEventListener("click", e => { const b = e.target.closest("[data-go]"); if (b) go(+b.dataset.go); });
+
+/* ================= home ================= */
+// Past resumes (newest first) live in S.history; each one can be opened again in step 4.
+const HISTORY_MAX = 30;
+const newId = () => "r" + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+function remember() {
+  const R = S.result; if (!R) return;
+  if (!R.id) { R.id = newId(); R.at = Date.now(); }
+  const g = S.gap || {};
+  const it = { id: R.id, at: R.at, updated: Date.now(), role: g.role || "", company: g.company || "", job: S.job || "", resume: R.resume, changes: R.changes, cut: R.cut, warnings: R.warnings, findings: R.findings, yes: R.yes, suggestions: R.suggestions, added: R.added, gap: g, answers: S.answers };
+  S.history = [it, ...(S.history || []).filter(x => x.id !== it.id)].slice(0, HISTORY_MAX);
+  save(false); pushResume(it);
+}
+function openPast(id) {
+  const it = (S.history || []).find(x => x.id === id); if (!it) return;
+  S.gap = it.gap || {}; S.answers = it.answers || {}; S.job = it.job || ""; S.strong = {};
+  S.result = { id: it.id, at: it.at, resume: it.resume, changes: it.changes || [], cut: it.cut || [], warnings: it.warnings || [], findings: it.findings || [], yes: it.yes || [], suggestions: it.suggestions || [], added: it.added || [], pages: null };
+  save(false); go(4);
+}
+async function deletePast(id) {
+  S.history = (S.history || []).filter(x => x.id !== id);
+  if (S.result && S.result.id === id) S.result = null;
+  save(false); renderHome();
+  if (me && me.user.cloudSave) { try { await api("/api/me/resumes/" + encodeURIComponent(id), { method: "DELETE" }); } catch {} }
+  homeMsg("Deleted.");
+}
+const when = t => new Date(t).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
+function homeMsg(t, bad) { $("s0").className = "status" + (bad ? " err" : ""); $("s0").textContent = t; }
+function entryLabel(e) { return [e.heading, e.subheading].filter(Boolean).join(", "); }
+function renderHome() {
+  // What to do next, depending on how far the person has got.
+  const acts = [];
+  if (!S.resume) acts.push('<button class="btn btn-solid" type="button" data-home-go="1">Start with your resume</button>');
+  else {
+    acts.push('<button class="btn btn-solid" type="button" data-home-go="' + (S.verified.length ? 3 : 2) + '">Tailor for a new job</button>');
+    acts.push('<button class="btn" type="button" data-home-go="1">Update your base resume</button>');
+    acts.push('<button class="btn" type="button" data-home-go="5">Your website</button>');
+  }
+  $("homeActions").innerHTML = acts.join("");
+  $("homeHint").textContent = S.resume ? "Everything you've made and everything the tool knows about you. Anything you add here is used the next time Claude writes a resume, only where it fits the job." : "Start by reading your resume. After that, this page keeps your resumes, skills and experience in one place.";
+
+  // Past resumes
+  const hist = S.history || [];
+  $("pastList").innerHTML = hist.length ? '<ul class="past">' + hist.map(it => '<li class="past-row"><div class="past-main"><b>' + h(it.role || "Tailored resume") + "</b>" + (it.company ? '<span class="dim"> at ' + h(it.company) + "</span>" : "") + '<div class="dim small">Made ' + h(when(it.at)) + (it.updated && it.updated - it.at > 60000 ? ", edited " + h(when(it.updated)) : "") + '</div></div><div class="past-acts"><button class="btn" type="button" data-open="' + h(it.id) + '">Open</button><button class="btn" type="button" data-tex="' + h(it.id) + '">Download .tex</button><button class="linkish danger" type="button" data-del="' + h(it.id) + '">Delete</button></div></li>').join("") + "</ul>"
+    : '<p class="dim small">' + (S.resume ? "None yet. Each resume you tailor for a job is kept here so you can open it again." : "Resumes you tailor will be kept here.") + "</p>";
+
+  // Skills: the ones on the resume, then the ones you added (editable)
+  const onRes = resumeSkills(), onSet = new Set(onRes.map(x => String(x).trim()));
+  const added = Object.entries(S.checks).filter(([k, c]) => c.on && !onSet.has(k));
+  $("hSkills").innerHTML = (onRes.length ? '<p class="small dim" style="margin:0 0 6px">On your resume</p><ul class="chips-ui">' + onRes.map(x => "<li>" + h(x) + "</li>").join("") + "</ul>" : "") +
+    '<p class="small dim" style="margin:14px 0 6px">Added by you' + (added.length ? "" : ": none yet") + "</p>" +
+    (added.length ? '<ul class="hlist">' + added.map(([k, c]) => '<li class="hrow"><b>' + h(k) + '</b><label class="sr" for="hw-' + h(k) + '">Where you used ' + h(k) + '</label><input type="text" id="hw-' + h(k) + '" data-hwhere="' + h(k) + '" value="' + h(c.ev || "") + '" placeholder="Optional: where"><button class="linkish danger" type="button" data-hskdel="' + h(k) + '" aria-label="Remove ' + h(k) + '">Remove</button></li>').join("") + "</ul>" : "");
+
+  // Experience: entries on the resume (read-only here), then experience you added
+  let ex = "";
+  for (const sec of (S.resume && S.resume.sections) || []) {
+    if (sec.kind === "skills" || !(sec.entries || []).length) continue;
+    ex += '<p class="small dim" style="margin:12px 0 4px">' + h(sec.title) + " (on your resume)</p><ul class=\"hlist\">" + sec.entries.map(e => '<li class="hrow ro"><b>' + h(e.heading) + "</b>" + (e.subheading ? '<span class="dim">' + h(e.subheading) + "</span>" : "") + '<span class="dim small">' + h(e.date || "") + "</span></li>").join("") + "</ul>";
+  }
+  const KINDS = { experience: "Job or internship", projects: "Project", other: "Club, activity or research" };
+  ex += '<p class="small dim" style="margin:14px 0 4px">Added by you' + (S.bank.length ? "" : ": none yet") + "</p>" + (S.bank.length ? '<ul class="hlist">' + S.bank.map((e, i) => '<li class="hrow bank-row"><div><b>' + h(e.heading) + "</b>" + (e.subheading ? '<span class="dim">, ' + h(e.subheading) + "</span>" : "") + '<div class="dim small">' + h([KINDS[e.kind], e.date, e.tools].filter(Boolean).join("; ")) + "</div>" + (e.bullets.length ? "<ul>" + e.bullets.map(b => "<li>" + h(b) + "</li>").join("") + "</ul>" : "") + '</div><button class="linkish danger" type="button" data-hbankdel="' + i + '" aria-label="Remove ' + h(e.heading) + '">Remove</button></li>').join("") + "</ul>" : "");
+  $("hExp").innerHTML = S.resume || S.bank.length ? ex : '<p class="dim small">Read your resume first; its entries show up here.</p>';
+
+  // Confirmed details
+  $("hFacts").innerHTML = S.facts.length ? '<ul class="hlist">' + S.facts.map((f, i) => '<li class="hrow bank-row"><div><span class="dim small">' + h(f.about) + "</span><div>" + h(f.fact) + '</div></div><button class="linkish danger" type="button" data-hfactdel="' + i + '" aria-label="Remove this detail">Remove</button></li>').join("") + "</ul>" : '<p class="dim small">None yet. The gap report asks for these, or add one below.</p>';
+  const opts = [...((S.resume && S.resume.sections) || []).filter(x => x.kind !== "skills").flatMap(x => (x.entries || []).map(entryLabel)), ...S.bank.map(entryLabel)].filter(Boolean);
+  $("hFactAbout").innerHTML = opts.length ? opts.map(o => '<option value="' + h(o) + '">' + h(o) + "</option>").join("") : '<option value="">Add experience first</option>';
+  $("hFactAdd").disabled = !opts.length;
+}
+$("homeActions").addEventListener("click", e => { const b = e.target.closest("[data-home-go]"); if (b) go(+b.dataset.homeGo); });
+$("pastList").addEventListener("click", e => {
+  const o = e.target.closest("[data-open]"), t = e.target.closest("[data-tex]"), d = e.target.closest("[data-del]");
+  if (o) openPast(o.dataset.open);
+  if (t) { const it = S.history.find(x => x.id === t.dataset.tex); if (it) saveBlob(new Blob([buildTex(tidy(JSON.parse(J(it.resume))))], { type: "application/x-tex" }), fileBase() + "_Resume" + (it.company ? "_" + it.company.replace(/[^A-Za-z0-9]+/g, "_") : "") + ".tex"); }
+  if (d) { if (!d.dataset.sure) { d.dataset.sure = "1"; d.textContent = "Press again to delete"; return; } deletePast(d.dataset.del); }
+});
+$("hSkillAdd").addEventListener("click", () => {
+  const k = $("hSkill").value.trim(), ev = $("hWhere").value.trim();
+  if (!k) { homeMsg("Type the skill first.", true); $("hSkill").focus(); return; }
+  S.checks[k] = { on: true, ev }; syncVerified(); save(true);
+  $("hSkill").value = ""; $("hWhere").value = ""; renderHome(); homeMsg("Added " + k + " to your skills."); $("hSkill").focus();
+});
+$("hSkill").addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); $("hSkillAdd").click(); } });
+$("hWhere").addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); $("hSkillAdd").click(); } });
+$("hSkills").addEventListener("input", e => { const k = e.target.dataset.hwhere; if (k != null && S.checks[k]) { S.checks[k].ev = e.target.value; syncVerified(); save(true); } });
+$("hSkills").addEventListener("click", e => { const b = e.target.closest("[data-hskdel]"); if (!b) return; const k = b.dataset.hskdel; if (S.checks[k]) S.checks[k].on = false; syncVerified(); save(true); renderHome(); homeMsg("Removed " + k + "."); });
+$("hExp").addEventListener("click", e => { const b = e.target.closest("[data-hbankdel]"); if (!b) return; const [gone] = S.bank.splice(+b.dataset.hbankdel, 1); save(true); renderHome(); homeMsg("Removed " + (gone ? gone.heading : "it") + " from your record."); });
+$("hFacts").addEventListener("click", e => { const b = e.target.closest("[data-hfactdel]"); if (!b) return; S.facts.splice(+b.dataset.hfactdel, 1); save(true); renderHome(); homeMsg("Removed the detail."); });
+$("hkAdd").addEventListener("click", () => {
+  const heading = $("hkHead").value.trim(), bullets = $("hkFacts").value.split("\n").map(x => x.replace(/^[\s•\-*]+/, "").trim()).filter(Boolean);
+  if (!heading || !bullets.length) { homeMsg("Add a name and at least one thing you did.", true); return; }
+  S.bank.push({ kind: $("hkKind").value, heading, subheading: $("hkSub").value.trim(), date: $("hkDate").value.trim(), location: $("hkLoc").value.trim(), tools: $("hkTools").value.trim(), bullets });
+  for (const id of ["hkHead", "hkSub", "hkDate", "hkLoc", "hkTools", "hkFacts"]) $(id).value = "";
+  $("hExpForm").open = false; save(true); renderHome(); homeMsg("Added " + heading + " to your record.");
+});
+$("hFactAdd").addEventListener("click", () => {
+  const about = $("hFactAbout").value, fact = $("hFact").value.trim();
+  if (!about || !fact) { homeMsg("Pick the entry and write the detail.", true); return; }
+  if (!S.facts.some(f => f.about === about && f.fact === fact)) S.facts.push({ about, fact });
+  $("hFact").value = ""; $("hFactForm").open = false; save(true); renderHome(); homeMsg("Added the detail.");
+});
 
 /* ================= step 1: resume ================= */
 async function readPdf(file) {
@@ -560,7 +685,7 @@ $("tailor").addEventListener("click", async () => {
   if (!t || !okResume(t.resume)) { $("s3").className = "status err"; $("s3").textContent = ERR.invalid_json; return; }
   finish(t, yes, []);
 });
-function finish(t, yes, prevCut) {
+function finish(t, yes, prevCut, sameResume) {
   const allowed = [...resumeSkills(), ...S.verified.map(v => v.skill), ...yes.map(y => y.item)];
   for (const e of [...S.bank, ...((S.resume.sections || []).flatMap(s => s.entries || []))]) if (e.tools) allowed.push(...String(e.tools).split(/[,/]/));
   const corpus = S.text + J(S.resume) + J(S.verified) + J(yes) + J(S.bank) + J(S.facts);
@@ -568,7 +693,9 @@ function finish(t, yes, prevCut) {
   const findings = checkTailored(S.resume, resume, { verified: S.verified, yes, posting: S.job, sourceText: S.text, bank: S.bank, facts: S.facts });
   const prev = S.result || {};
   const sugg = Array.isArray(t.suggestions) ? t.suggestions.filter(x => x && x.item).slice(0, 8).map(x => ({ item: String(x.item), why: String(x.why || ""), how: String(x.how || "") })) : (prev.suggestions || []);
-  S.result = { resume, changes: Array.isArray(t.changes) ? t.changes : (prev.changes || []), cut: [...prevCut, ...(Array.isArray(t.cut) ? t.cut : [])], warnings, findings, yes, pages: null, suggestions: sugg, added: t.keepAdded ? (prev.added || []) : [] };
+  const keep = sameResume && prev.id;
+  S.result = { id: keep ? prev.id : newId(), at: keep ? prev.at : Date.now(), resume, changes: Array.isArray(t.changes) ? t.changes : (prev.changes || []), cut: [...prevCut, ...(Array.isArray(t.cut) ? t.cut : [])], warnings, findings, yes, pages: null, suggestions: sugg, added: t.keepAdded ? (prev.added || []) : [] };
+  remember();
   save(false); $("s3").textContent = ""; go(4);
 }
 
@@ -620,7 +747,7 @@ function renderResult() {
     if (open) mountEditor(box, R.resume, { lockHeadings: true, onChange: r => { save(false); showSheet(r, "Tailored resume (edited)"); $("applyEdits").hidden = false; $("dlPdf").disabled = true; $("fit").textContent = "Edited. Press Update PDF and checks."; } });
   };
   // Your own edits are yours to make; the checks still run so nothing slips in by accident.
-  $("applyEdits").onclick = () => { tidy(R.resume); R.findings = checkTailored(S.resume, R.resume, { verified: S.verified, yes: R.yes, posting: S.job, sourceText: S.text, bank: S.bank, facts: S.facts }); save(false); renderResult(); };
+  $("applyEdits").onclick = () => { tidy(R.resume); R.findings = checkTailored(S.resume, R.resume, { verified: S.verified, yes: R.yes, posting: S.job, sourceText: S.text, bank: S.bank, facts: S.facts }); remember(); renderResult(); };
   if ($("showFlags")) { $("showFlags").onclick = () => showSheet(R.resume, "Tailored resume, words to check", false, marks); $("showPdf").onclick = () => { if (pdfBlob) showPdf(pdfBlob, "Tailored resume (PDF)"); else showSheet(R.resume, "Tailored resume"); }; }
   $("trimBtn").onclick = async () => {
     $("trimBtn").disabled = true;
@@ -629,7 +756,7 @@ function renderResult() {
     $("trimBtn").disabled = false;
     if (t === null) return;
     if (!t || !okResume(t.resume)) { $("s4").className = "status err"; $("s4").textContent = ERR.invalid_json; return; }
-    $("s4").textContent = ""; finish({ resume: t.resume, cut: t.cut, changes: R.changes, keepAdded: true }, R.yes, R.cut);
+    $("s4").textContent = ""; finish({ resume: t.resume, cut: t.cut, changes: R.changes, keepAdded: true }, R.yes, R.cut, true);
   };
   $("cmpBtn").onclick = () => openCompare(R);
   wireSuggestions(R);
@@ -683,7 +810,7 @@ function wireSuggestions(R) {
     const done = new Set(additions.map(a => a.item));
     S.result.suggestions = (R.suggestions || []).filter(x => !done.has(x.item));
     $("s4").textContent = "";
-    finish({ resume: t.resume, cut: t.cut, changes }, yes, R.cut);
+    finish({ resume: t.resume, cut: t.cut, changes }, yes, R.cut, true);
   };
 }
 
@@ -838,11 +965,12 @@ new MutationObserver(muts => {
 document.addEventListener("keydown", e => {
   if (e.metaKey || e.ctrlKey || e.altKey || $("acct").open || $("cmp").open || /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName) || e.target.isContentEditable) return;
   if (/^[1-5]$/.test(e.key) && canGo(+e.key)) { go(+e.key); $("p" + e.key).querySelector("h2").scrollIntoView({ block: "nearest" }); }
+  if (e.key === "h" || e.key === "H" || e.key === "0") { go(0); $("p0").querySelector("h2").scrollIntoView({ block: "nearest" }); }
 });
 
 /* ================= start ================= */
 $("paste").value = S.text || ""; $("major").value = S.major || ""; $("fixBox").hidden = !S.resume;
-{ const m = location.hash.match(/^#step-([1-5])$/), want = m ? +m[1] : S.step; go(canGo(want) ? want : canGo(S.step) ? S.step : 1, { replace: true }); }
+{ const m = location.hash.match(/^#step-([1-5])$/), want = location.hash === "#home" ? 0 : m ? +m[1] : S.resume ? 0 : 1; go(canGo(want) ? want : S.resume ? 0 : 1, { replace: true }); }
 renderAccount();
 (async () => {
   if (/YOUR-SUBDOMAIN/.test(API_BASE)) { setMsg(ERR.not_configured, true); return; }

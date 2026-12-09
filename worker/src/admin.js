@@ -56,7 +56,7 @@ export async function adminApi(env, user, path, method, body, url, json) {
       case "unpublish": await env.DB.prepare("UPDATE sites SET published = 0, frozen_html = '' WHERE user_id = ?").bind(id).run(); break;
       case "delete":
         if (id === user.id) return json(400, { error: "cant_delete_self" });
-        for (const t of ["sites", "user_data", "usage", "sessions", "login_codes", "identities"]) await env.DB.prepare("DELETE FROM " + t + " WHERE user_id = ?").bind(id).run();
+        for (const t of ["sites", "user_data", "saved_resumes", "usage", "sessions", "login_codes", "identities"]) await env.DB.prepare("DELETE FROM " + t + " WHERE user_id = ?").bind(id).run();
         await env.DB.prepare("DELETE FROM users WHERE id = ?").bind(id).run(); break;
       default: return json(400, { error: "bad_action" });
     }

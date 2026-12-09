@@ -17,8 +17,7 @@
   <a class="skip" href="#work">Skip to the tool</a>
 
   <header class="statusbar">
-    <a class="sb-cell sb-id" href="https://jakebrecknock.com/" aria-label="Jake Brecknock's site"><span class="led" aria-hidden="true"></span>JB&#8209;27</a>
-    <span class="sb-cell sb-hide-sm">resume-tailor</span>
+    <a class="sb-cell sb-id" href="#home" id="homeLink"><span class="led" aria-hidden="true"></span>Resume Tailor</a>
     <span class="sb-cell" id="clock" aria-label="Local time in Central Time">--:--:-- CT</span>
     <span class="sb-cell sb-grow" id="sbMsg" aria-live="polite">Ready. Start with your resume.</span>
     <button class="sb-cell sb-btn" id="acctBtn" type="button" aria-haspopup="dialog">Sign in</button>
@@ -30,8 +29,8 @@
     <nav class="rail" aria-label="Steps">
       <ol id="steps"></ol>
       <div class="rail-foot">
-        <p>Keys <kbd>1</kbd>–<kbd>5</kbd> switch steps.</p>
-        <p>This site's server doesn't store your resume or job posts. If you sign in, your profile is remembered so the tool can build on it; you can turn that off. Claude's maker, Anthropic, deletes what it receives within 30 days.</p>
+        <p>Keys <kbd>1</kbd>–<kbd>5</kbd> switch steps, <kbd>H</kbd> goes home.</p>
+        <p>Job postings are never stored on this site's server. If you sign in, your record and the resumes you make are remembered so the tool can build on them; you can turn that off. Claude's maker, Anthropic, deletes what it receives within 30 days.</p>
         <p><a href="privacy.html">Privacy</a> &nbsp; <a href="terms.html">Terms</a></p>
         <button class="linkish" id="clearAll" type="button">Clear this browser's data</button>
       </div>
@@ -39,12 +38,60 @@
 
     <main>
       <section class="head" aria-labelledby="title">
-        <h1 id="title" class="nameplate"><span>Resume</span><span>Tailor</span></h1>
+        <h1 id="title" class="nameplate"><a href="#home" id="titleLink" aria-label="Resume Tailor home"><span>Resume</span><span>Tailor</span></a></h1>
         <p class="lede">Build a record of what you've actually done, then paste any job posting. You get an honest gap report and the strongest true one-page resume for that job, as a PDF. Nothing you haven't done gets added.</p>
       </section>
       <div class="hazard" aria-hidden="true"></div>
 
       <div class="work" id="work">
+        <section class="panel" id="p0" aria-labelledby="h0" hidden>
+          <div class="sec-head"><h2 tabindex="-1" id="h0">Home</h2><span class="sec-path">~/tailor</span></div>
+          <p class="hint" id="homeHint">Everything you've made and everything the tool knows about you. Anything you add here is used the next time Claude writes a resume, only where it fits the job.</p>
+          <div class="row" id="homeActions"></div>
+
+          <section class="hsec" aria-labelledby="hResTitle">
+            <h3 id="hResTitle">Your resumes</h3>
+            <div id="pastList"></div>
+          </section>
+
+          <section class="hsec" aria-labelledby="hSkTitle">
+            <h3 id="hSkTitle">Your skills</h3>
+            <div id="hSkills"></div>
+            <div class="row add"><label class="sr" for="hSkill">New skill</label><input type="text" id="hSkill" placeholder="Add a skill, e.g. Soldering"><label class="sr" for="hWhere">Where you used it (optional)</label><input type="text" id="hWhere" placeholder="Optional: where, e.g. ECE lab"><button class="btn" id="hSkillAdd" type="button">Add skill</button></div>
+          </section>
+
+          <section class="hsec" aria-labelledby="hExTitle">
+            <h3 id="hExTitle">Your experience</h3>
+            <div id="hExp"></div>
+            <details id="hExpForm"><summary>Add experience</summary>
+              <p class="hint small">A job, project, club, research or class work that isn't on your resume. It's kept in your record and used when it fits a job better.</p>
+              <div class="bank-grid">
+                <label class="f" for="hkKind">Type</label>
+                <select id="hkKind"><option value="experience">Job or internship</option><option value="projects">Project</option><option value="other">Club, activity or research</option></select>
+                <label class="f" for="hkHead">Organization or project name</label><input type="text" id="hkHead" placeholder="e.g. City Food Bank">
+                <label class="f" for="hkSub">Your role</label><input type="text" id="hkSub" placeholder="e.g. Volunteer Coordinator">
+                <label class="f" for="hkDate">Dates</label><input type="text" id="hkDate" placeholder="e.g. Jan 2025 – May 2025">
+                <label class="f" for="hkLoc">Location (optional)</label><input type="text" id="hkLoc" placeholder="e.g. Austin, TX">
+                <label class="f" for="hkTools">Tools used (optional)</label><input type="text" id="hkTools" placeholder="e.g. Excel, Canva">
+                <label class="f" for="hkFacts">What you did, one fact per line</label><textarea id="hkFacts" rows="4" placeholder="Scheduled 25 volunteers for weekend shifts&#10;Moved sign-ups from paper to a shared spreadsheet"></textarea>
+              </div>
+              <div class="row"><button class="btn" id="hkAdd" type="button">Add to my record</button></div>
+            </details>
+          </section>
+
+          <section class="hsec" aria-labelledby="hFaTitle">
+            <h3 id="hFaTitle">Details you've confirmed</h3>
+            <p class="hint small">Numbers, results and specifics about an entry, like how many people used something or how much time it saved. Claude uses them to make bullets stronger.</p>
+            <div id="hFacts"></div>
+            <details id="hFactForm"><summary>Add a detail</summary>
+              <label class="f" for="hFactAbout">Which entry is it about?</label><select id="hFactAbout"></select>
+              <label class="f" for="hFact">The detail</label><textarea id="hFact" rows="2" placeholder="e.g. The script cut weekly report time from 3 hours to 20 minutes"></textarea>
+              <div class="row"><button class="btn" id="hFactAdd" type="button">Add detail</button></div>
+            </details>
+          </section>
+          <p class="status" id="s0" role="status"></p>
+        </section>
+
         <section class="panel" id="p1" aria-labelledby="h1">
           <div class="sec-head"><h2 tabindex="-1" id="h1">Your resume</h2><span class="sec-path">~/tailor/1</span></div>
           <p class="hint">Claude copies every fact exactly as written. Nothing gets improved at this step.</p>
@@ -139,7 +186,7 @@
         </aside>
       </div>
       <footer class="mobile-foot">
-        <p>This site's server doesn't store your resume or job posts. If you sign in, your profile is remembered so the tool can build on it; you can turn that off. Anthropic deletes what it receives within 30 days.</p>
+        <p>Job postings are never stored on this site's server. If you sign in, your record and the resumes you make are remembered so the tool can build on them; you can turn that off. Anthropic deletes what it receives within 30 days.</p>
         <p><a href="privacy.html">Privacy</a> &nbsp; <a href="terms.html">Terms</a></p>
         <button class="linkish" id="clearAll2" type="button">Clear this browser's data</button>
       </footer>
