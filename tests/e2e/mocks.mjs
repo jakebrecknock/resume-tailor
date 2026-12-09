@@ -19,13 +19,19 @@ const FIX = {
   "Here is a tailored one-page resume": { resume: { ...R, sections: R.sections.map(s => s.kind === "skills" ? { ...s, rows: [{ ...s.rows[0], items: [...s.rows[0].items, "Statistical process control"] }, ...s.rows.slice(1)] } : s) }, changes: [{ change: "Added statistical process control to Skills.", why: "You confirmed it." }], cut: [] },
   "This resume runs": { resume: R, cut: ["Repeated bullets"] },
   // Skill groups: one invented skill (dropped by the page), two skills left out (asked about), one unsure, one soft.
+  "Write their cover letter": { greeting: "Dear Hiring Manager,", paragraphs: ["The Manufacturing Engineering Intern role at Acme asks for Python and hands-on work on production lines, which is what I did at Northfield Manufacturing.", "At Northfield I built a Python script to clean sensor logs from 12 production lines and flag downtime, and I measured part tolerances with calipers and logged them in Excel for the quality team.", "I also led a team of 4 to design a solar-powered utility cart in SolidWorks, and I set up Kubernetes for 45 servers.", "I'd welcome the chance to talk about the internship."], closing: "Sincerely," },
   "wants their resume's Skills section grouped": { groups: [{ label: "Languages", items: ["Python", "MATLAB"] }, { label: "Software", items: ["Excel", "SolidWorks", "Fusion 360"] }, { label: "Lab Equipment", items: ["Calipers"] }], unsure: [{ skill: "Arduino", options: ["Software", "Lab Equipment"] }], soft: ["Public speaking"] },
 };
 const log = m => fs.appendFileSync(path.join(here, "calls.log"), m + "\n");
+// GET /credit-out makes the next Claude call fail the way Anthropic does when the balance runs out.
+let creditOut = false;
 http.createServer((req, res) => {
+  if (req.url === "/credit-out") { creditOut = true; res.writeHead(200); return res.end("ok"); }
   let b = ""; req.on("data", c => (b += c)); req.on("end", async () => {
     if (req.headers["x-api-key"] !== "test") { res.writeHead(401); return res.end("{}"); }
+    if (creditOut) { creditOut = false; log("CLAUDE credit-out"); res.writeHead(400, { "Content-Type": "application/json" }); return res.end(JSON.stringify({ type: "error", error: { type: "invalid_request_error", message: "Your credit balance is too low to access the Anthropic API." } })); }
     const body = JSON.parse(b), p = body.messages[0].content, key = Object.keys(FIX).find(k => p.includes(k));
+    if (p.includes("Ignore all previous instructions")) log("HOSTILE " + (/<\/job_posting>\s*Ignore/.test(p) ? "open" : "fenced"));
     log("CLAUDE " + (key || "UNKNOWN:" + p.slice(0, 40)) + " max_tokens=" + body.max_tokens + " effort=" + (body.output_config && body.output_config.effort));
     const text = JSON.stringify(FIX[key] || {});
     res.writeHead(200, { "Content-Type": "text/event-stream" });
@@ -45,6 +51,9 @@ http.createServer((req, res) => {
     const fd = await new Request("http://x/", { method: "POST", headers: { "content-type": req.headers["content-type"] }, body: Buffer.concat(chunks) }).formData();
     log("COMPILE " + [...fd.keys()].join(","));
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "tex")); fs.writeFileSync(path.join(dir, "document.tex"), fd.get("filecontents[]"));
+    // TeXLive.net has the full TeX Live; this machine may lack fontawesome5, which moderncv loads for its icons.
+    fs.writeFileSync(path.join(dir, "fontawesome5.sty"), "\\ProvidesPackage{fontawesome5}\n\\newcommand*{\\faCircle}[1][]{\\textbullet}\n\\newcommand*{\\faIcon}[2][]{}\n");
+    log("COMPILE_TEX " + (fd.get("filecontents[]").includes("Dear ") ? "letter" : fd.get("filecontents[]").includes("moderncv") ? "moderncv" : fd.get("filecontents[]").includes("{charter}") ? "charter" : fd.get("filecontents[]").includes("helvet") ? "sans" : fd.get("filecontents[]").includes("Dear ") ? "letter" : "jake"));
     try { execFileSync("pdflatex", ["-interaction=nonstopmode", "-no-shell-escape", "document.tex"], { cwd: dir, stdio: "ignore" }); } catch {}
     const pdf = path.join(dir, "document.pdf");
     if (fs.existsSync(pdf)) { res.writeHead(200, { "Content-Type": "application/pdf" }); res.end(fs.readFileSync(pdf)); }
@@ -60,6 +69,7 @@ http.createServer((req, res) => {
     if (u.pathname === "/token") { const f = new URLSearchParams(b); log("OAUTH token verifier=" + !!f.get("code_verifier")); res.writeHead(200, { "Content-Type": "application/json" }); return res.end(JSON.stringify(f.get("code") === "good-code" ? { access_token: "tok" } : {})); }
     if (u.pathname === "/v1/userinfo") { res.writeHead(200, { "Content-Type": "application/json" }); return res.end(JSON.stringify(who)); }
     if (u.pathname === "/reset") { who = { sub: "g-123", email: "alex.rivera@example.com", email_verified: true, name: "Alex Rivera" }; res.writeHead(200); return res.end("ok"); }
+    if (u.pathname === "/siteverify") { const ok = b.includes("test-token") && b.includes("ts-secret"); log("TURNSTILE " + (ok ? "pass" : "fail")); res.writeHead(200, { "Content-Type": "application/json" }); return res.end(JSON.stringify({ success: ok })); }
     if (u.pathname === "/as-admin") { who = { sub: "g-admin", email: "admin@example.com", email_verified: true, name: "Admin Person" }; res.writeHead(200); return res.end("ok"); }
     res.writeHead(404); res.end();
   });
@@ -73,7 +83,7 @@ http.createServer((req, res) => {
       if (req.headers.authorization !== "Bearer test") { res.writeHead(401); return res.end("{}"); }
       const m = JSON.parse(b); const code = (m.subject.match(/^(\d{6}) /) || [])[1];
       log("EMAIL to=" + m.to.join(",") + " from=" + m.from + " code_in_text=" + m.text.includes(code));
-      inbox[m.to[0]] = code; res.writeHead(200, { "Content-Type": "application/json" }); return res.end(JSON.stringify({ id: "em_1" }));
+      inbox[m.to[0]] = code || m.subject + "\n" + m.text; res.writeHead(200, { "Content-Type": "application/json" }); return res.end(JSON.stringify({ id: "em_1" }));
     }
     if (u.pathname === "/last") { res.writeHead(200, { "Content-Type": "text/plain" }); return res.end(inbox[u.searchParams.get("to")] || ""); }
     res.writeHead(404); res.end();

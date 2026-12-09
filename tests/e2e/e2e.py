@@ -26,6 +26,7 @@ def ok(name, cond, detail=""):
     results.append((name, bool(cond), detail))
     print(("PASS " if cond else "FAIL ") + name + (" | " + str(detail) if detail and not cond else ""))
 
+FAKE_TURNSTILE = "window.turnstile = { render: function (el, o) { var d = document.createElement('p'); d.className = 'dim small'; d.textContent = 'Checked'; el.appendChild(d); setTimeout(function () { o.callback('test-token'); }, 30); return 'w1'; }, reset: function () {}, remove: function () {} };"
 def page_for(browser, w, h):
     ctx = browser.new_context(viewport={"width": w, "height": h}, accept_downloads=True)
     pg = ctx.new_page()
@@ -33,6 +34,8 @@ def page_for(browser, w, h):
     pg.on("console", lambda m: errors.append(m.text) if m.type == "error" and "favicon" not in m.text else None)
     pg.on("response", lambda r: print("  http", r.status, r.request.method, r.url) if r.status >= 400 else None)
     if PDFJS: pg.route("**/cdnjs.cloudflare.com/ajax/libs/pdf.js/**", lambda r: r.fulfill(path=os.path.join(PDFJS, r.request.url.split("/")[-1]), content_type="application/javascript"))
+    # A stand-in for Cloudflare Turnstile: it "passes" with the token the test server accepts.
+    pg.route("https://challenges.cloudflare.com/turnstile/**", lambda r: r.fulfill(body=FAKE_TURNSTILE, content_type="application/javascript"))
     pg.add_init_script(f"window.RT_API_BASE='{API}'")
     return ctx, pg
 
@@ -68,6 +71,10 @@ with sync_playwright() as p:
     ok("extraction check: faithful copy has no mismatches", pg.inner_text("#s1").startswith("Done. Every fact matched"), pg.inner_text("#s1"))
     pg.fill("#fix", "Add my middle initial J."); pg.click("#fixBtn"); wait_status(pg, "s1", "Fixed")
     ok("fix applied and flagged against the PDF", "Alex J. Rivera" in pg.inner_text("#readChecks"), pg.inner_text("#readChecks")[:120])
+    # Undo and redo for the base resume.
+    ok("Undo names what it will undo", pg.get_attribute("#undo1", "aria-label") == "Undo Claude's correction", pg.get_attribute("#undo1", "aria-label"))
+    pg.click("#undo1"); ok("Undo puts the base resume back as it was", pg.evaluate("JSON.parse(localStorage.getItem('resumeTailor.v1')).resume.name") == "Alex Rivera" and "Undid Claude's correction" in pg.inner_text("#s1"))
+    pg.click("#redo1"); ok("Redo brings the change back", pg.evaluate("JSON.parse(localStorage.getItem('resumeTailor.v1')).resume.name") == "Alex J. Rivera")
     pg.click("#editBase"); pg.wait_for_selector("#baseEditor textarea")
     pg.locator('#baseEditor textarea[data-path="1.0.0"]').fill("Built a Python script that cleans sensor logs from 12 production lines")
     _first = pg.locator('#baseEditor textarea[data-path="1.0.0"]').input_value()
@@ -96,6 +103,7 @@ with sync_playwright() as p:
     pg.click("#getGap"); pg.wait_for_selector('[data-yn="0"]')
     ok("gap check flags a fake match", "six sigma" in pg.inner_text("#gapOut").lower() and "double-check" in pg.inner_text("#gapOut").lower())
     ok("strengthen questions shown", "make it stronger" in pg.inner_text("#gapOut").lower())
+    ok("the gap report opens with a plain match count", pg.inner_text("#gapOut .match") == "Matches 1 of 1 required and 0 of 1 preferred qualifications.", pg.inner_text("#gapOut .match"))
     gtxt = pg.inner_text("#gapOut")
     ok("things Claude wrongly called missing are moved to matched", "moved them to matched" in gtxt and "Python programming: Skills (Tools)" in gtxt and "Excel: Skills (Tools)" in gtxt, gtxt[:600])
     ok("only real questions are asked", pg.locator("[data-yn]").count() == 2)
@@ -113,6 +121,29 @@ with sync_playwright() as p:
     ok("an entry Claude moved out of date order without a reason goes back, most recent first", proj == ["Solar Cart", "Wind Tunnel Rig"] and "back in date order" in out, (proj, out[:300]))
     ok("experience-bank entry allowed onto resume", "Wind Tunnel Rig" in pg.evaluate("JSON.stringify(JSON.parse(localStorage.getItem('resumeTailor.v1')).result.resume)"))
     ok("confirmed detail saved to record", "6 hours" in pg.evaluate("localStorage.getItem('resumeTailor.v1')"))
+    # Layouts: Jake's by default; another one compiles and is used for every download.
+    ok("the result offers four layouts with Jake's Resume picked", pg.locator('#resOut input[name="tpl"]').count() == 4 and pg.is_checked('#resOut input[value="jake"]'))
+    pg.check('#resOut input[value="charter"]'); wait_js(pg, "document.getElementById('s4').textContent.startsWith('Charter')", 20000)
+    ok("picking a layout compiles the resume in it", "COMPILE_TEX charter" in open(os.path.join(HERE, "calls.log")).read() and "Charter" in pg.inner_text("#sheetLabel"), pg.inner_text("#sheetLabel"))
+    with pg.expect_download() as d: pg.click("#dlTex")
+    ok("downloads use the picked layout", "\\usepackage{charter}" in open(d.value.path()).read())
+    with pg.expect_download() as d: pg.click("#dlDocx")
+    import zipfile as _zf
+    dx = _zf.ZipFile(d.value.path()); doc = dx.read("word/document.xml").decode()
+    ok("the resume downloads as a Word file", d.value.suggested_filename.endswith("_Resume.docx") and "Northfield Manufacturing" in doc and "word/numbering.xml" in dx.namelist(), d.value.suggested_filename)
+    # Cover letter: written from the record, checked, editable, downloadable.
+    pg.fill("#coverTo", "Jordan Lee"); pg.click("#coverBtn"); pg.wait_for_selector("#cvGreet", timeout=20000)
+    cv = pg.inner_text("#cvChecks")
+    ok("the cover letter is written and checked like the resume", pg.input_value("#cvP0").startswith("The Manufacturing Engineering Intern role") and '"Kubernetes" isn\'t in your record' in cv and 'The number "45"' in cv, cv[:300])
+    pg.fill("#cvP2", "I also led a team of 4 to design a solar-powered utility cart in SolidWorks."); pg.wait_for_timeout(1000)
+    ok("editing the letter re-runs the checks", "Kubernetes" not in pg.inner_text("#cvChecks"))
+    with pg.expect_download() as d: pg.click("#cvDocx")
+    ok("the letter downloads as Word", "led a team of 4" in _zf.ZipFile(d.value.path()).read("word/document.xml").decode())
+    with pg.expect_download() as d: pg.click("#cvTex")
+    ok("the letter downloads as .tex in the picked layout", "Dear Hiring Manager" in open(d.value.path()).read() and "{charter}" in open(d.value.path()).read())
+    with pg.expect_download() as d: pg.click("#cvPdf")
+    ok("the letter downloads as a PDF", d.value.suggested_filename.endswith("_Cover_Letter.pdf") and "COMPILE_TEX letter" in open(os.path.join(HERE, "calls.log")).read())
+    pg.check('#resOut input[value="jake"]'); pg.wait_for_timeout(300)
     # Side-by-side compare
     pg.click("#cmpBtn"); pg.wait_for_selector("#cmp[open]")
     right, left = pg.inner_html("#cmpRight"), pg.inner_html("#cmpLeft")
@@ -188,6 +219,16 @@ with sync_playwright() as p:
     with pg.expect_download() as d: pg.click("#pastList [data-tex]")
     ok("a past resume downloads as .tex from home", d.value.suggested_filename.endswith("_Acme.tex"), d.value.suggested_filename)
     pg.click("#pastList [data-open]"); pg.wait_for_selector("#dlTex")
+    # Tracking applications: status, date and note, saved to the account.
+    pg.click("#homeLink"); pg.wait_for_selector("#p0:not([hidden])")
+    row_id = pg.get_attribute("#pastList .past-row", "data-id")
+    ok("a new resume starts as not applied yet, with its match count", pg.input_value("#st-" + row_id) == "saved" and "Matches 1 of 1 required" in pg.inner_text("#pastList") and "Cover letter written" in pg.inner_text("#pastList"), pg.inner_text("#pastList")[:300])
+    pg.select_option("#st-" + row_id, "applied"); pg.wait_for_timeout(400)
+    ok("marking it applied fills in today's date", len(pg.input_value('[data-applied="' + row_id + '"]')) == 10, pg.input_value('[data-applied="' + row_id + '"]'))
+    pg.click("#pastList .track-note summary"); pg.fill('[data-note="' + row_id + '"]', "Recruiter: Sam Lee"); pg.wait_for_timeout(1400)
+    srv = pg.evaluate("(async () => (await (await fetch('http://127.0.0.1:8787/api/me/resumes', { headers: { Authorization: 'Bearer ' + localStorage.getItem('resumeTailor.token') } })).json()))()")
+    ok("status, date and note are saved to the account", srv["items"][0]["status"] == "applied" and len(srv["items"][0]["appliedOn"]) == 10 and srv["items"][0]["note"] == "Recruiter: Sam Lee" and srv["items"][0]["cover"]["paragraphs"], srv["items"][0].get("status"))
+    pg.click("#pastList [data-open]"); pg.wait_for_selector("#dlTex")
     ok("opening a past resume shows it in the result step", pg.is_visible("#p4") and "Statistical process control" in pg.inner_text("#sheet") + pg.evaluate("JSON.stringify(JSON.parse(localStorage.getItem('resumeTailor.v1')).result.resume)"))
 
     # Quota: limit is 2 tailored resumes; trim doesn't count.
@@ -250,6 +291,11 @@ with sync_playwright() as p:
     pg4.goto(SITE); pg4.evaluate("localStorage.clear()"); pg4.reload(); pg4.wait_for_timeout(500)
     pg4.click("#acctBtn")
     ok("sign-in offers email first, then Google", pg4.is_visible("#emailIn") and "Continue with Google" in pg4.inner_text("#acctBody"))
+    ok("sign-in says the minimum age", "16 or older" in pg4.inner_text("#acctBody"))
+    rq = urllib.request.Request(API + "/auth/email/start", data=json.dumps({"email": "bot@example.com"}).encode(), headers={"Content-Type": "application/json", "Origin": "http://localhost:8000"}, method="POST")
+    try: urllib.request.urlopen(rq); bot = (200, "")
+    except urllib.error.HTTPError as e: bot = (e.code, json.loads(e.read()).get("error"))
+    ok("a sign-in code isn't sent without passing the bot check", bot == (403, "bot_check"), bot)
     pg4.fill("#emailIn", "not-an-email"); pg4.click("#emailSend")
     ok("bad email address is caught", "full email address" in pg4.inner_text("#emailMsg"))
     pg4.fill("#emailIn", "Admin@Example.com"); pg4.click("#emailSend"); pg4.wait_for_selector("#codeIn", timeout=10000)
@@ -274,6 +320,26 @@ with sync_playwright() as p:
         rq = urllib.request.Request(API + "/api/me", data=json.dumps({"name": nm}).encode(), headers={"Content-Type": "application/json", "Authorization": "Bearer " + tok4, "Origin": "http://localhost:8000"}, method="PATCH")
         try: urllib.request.urlopen(rq); return 200, ""
         except urllib.error.HTTPError as e: return e.code, json.loads(e.read()).get("error")
+    ok("the bot check passed for a real sign-in", "TURNSTILE pass" in open(os.path.join(HERE, "calls.log")).read())
+    # Report a problem: the developer gets it; the person never sees the developer's address.
+    pg4.click("#reportOpen"); ok("Report a problem opens", pg4.is_visible("#reportDlg") and "dev@example.com" not in pg4.content())
+    pg4.fill("#repText", "Hi"); pg4.click("#repSend"); ok("a too-short report is caught", "at least a sentence" in pg4.inner_text("#repOut"))
+    pg4.fill("#repText", "The PDF preview stays blank on my phone after tailoring."); pg4.fill("#repEmail", "morgan@example.com"); pg4.click("#repSend")
+    wait_js(pg4, "document.getElementById('repOut').textContent.startsWith('Thanks')", 10000)
+    mail = urllib.request.urlopen("http://127.0.0.1:9400/last?to=dev@example.com").read().decode()
+    ok("the report is emailed to the developer with the details", "Problem report" in mail and "PDF preview stays blank" in mail and "Reply to: morgan@example.com" in mail and "Step " in mail, mail[:300])
+    pg4.click("#reportClose")
+    rq = urllib.request.Request(API + "/api/report", data=json.dumps({"message": "Spam spam spam spam spam"}).encode(), headers={"Content-Type": "application/json", "Origin": "http://localhost:8000"}, method="POST")
+    try: urllib.request.urlopen(rq); bot = (200, "")
+    except urllib.error.HTTPError as e: bot = (e.code, json.loads(e.read()).get("error"))
+    ok("a report isn't accepted without passing the bot check", bot == (403, "bot_check"), bot)
+    # Claude's credit runs out: the developer gets an email; the person sees only "try again later".
+    urllib.request.urlopen("http://127.0.0.1:9100/credit-out").read()
+    pg4.click('[data-go="1"]') if pg4.is_enabled('[data-go="1"]') else None
+    pg4.click("#pasteBox summary"); pg4.fill("#paste", TEXT); pg4.click("#read"); wait_js(pg4, "document.getElementById('s1').textContent.includes('available')", 20000)
+    ok("the person sees a plain message, not the error", pg4.inner_text("#s1") == "Claude isn't available right now. Try again later.", pg4.inner_text("#s1"))
+    mail = urllib.request.urlopen("http://127.0.0.1:9400/last?to=dev@example.com").read().decode()
+    ok("the developer is emailed that the credit ran out", "Claude credit ran out" in mail, mail[:200])
     ok("the server refuses bad names even without the page", patch_name("<b>hi</b>") == (400, "name_invalid") and patch_name("Shit Head") == (400, "name_not_allowed"), (patch_name("<b>hi</b>"), patch_name("Shit Head")))
     pg4.click("#acctBtn"); body4 = pg4.inner_text("#acctBody")
     ok("email account shows its sign-in method and admin link", "Signs in with Email code" in body4 and pg4.locator("#acctBody a[href='admin.html']").count() == 1, body4)
@@ -302,6 +368,9 @@ with sync_playwright() as p:
     ok("admin shows saved resumes, not websites", "Saved resumes" in pg3.inner_text("#tiles") and "site" not in pg3.inner_text("#tiles").lower())
     pg3.click("button[data-act='clearname']"); pg3.click("button[data-act='clearname']"); _t.sleep(0.8)
     ok("admin can clear a bad name", "No name yet" in pg3.inner_text("#users"), pg3.inner_text("#users")[:200])
+    ok("admin lists problem reports", "PDF preview stays blank" in pg3.inner_text("#reports") and "New" in pg3.inner_text("#reports"))
+    pg3.click("#reports [data-rstatus='done']"); _t.sleep(0.6)
+    ok("admin can mark a report done", pg3.inner_text("#reports").startswith("Done"), pg3.inner_text("#reports")[:80])
     rq = urllib.request.Request(API + "/api/claude", data=json.dumps({"task": "skills", "data": {"major": "x"}}).encode(), headers={"Content-Type": "application/json", "Authorization": "Bearer " + pg3.evaluate("localStorage.getItem('resumeTailor.token')"), "Origin": "http://localhost:8000"}, method="POST")
     try: urllib.request.urlopen(rq); code3 = (200, "")
     except urllib.error.HTTPError as e: code3 = (e.code, json.loads(e.read()).get("error"))
@@ -313,8 +382,9 @@ with sync_playwright() as p:
     ok("admin can't delete their own account", "can't delete your own" in pg3.inner_text("#sbMsg"))
     b.close()
 
-# 4xx responses above are expected ones (sign-in needed, limits, the blocked self-delete); real script errors still fail the run.
-real_errors = [e for e in errors if not ("Failed to load resource" in e and any(c in e for c in ["400", "401", "403", "429"])) and "ERR_FAILED" not in e]
+# 4xx responses above are expected ones (sign-in needed, limits, the blocked self-delete), and so is the one 502 from
+# the credit test; real script errors still fail the run.
+real_errors = [e for e in errors if not ("Failed to load resource" in e and any(c in e for c in ["400", "401", "403", "429", "502"])) and "ERR_FAILED" not in e]
 ok("no script errors", not real_errors, real_errors[:3])
 fails = [r for r in results if not r[1]]
 print(f"\n{len(results) - len(fails)}/{len(results)} passed")

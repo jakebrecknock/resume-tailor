@@ -204,3 +204,36 @@ export function checkBase(r) {
   else if (rows.some(x => !String(x.label || "").trim()) || (rows.length === 1 && count >= 8)) out.push({ level: "style", where: "Skills", text: "", msg: "Your skills aren't grouped. Groups like Languages, Software and Lab Equipment are easier to scan.", fix: "group" });
   return out;
 }
+
+// The cover letter: anything about the student must come from the record; the posting may be quoted.
+export function checkLetter(letter, { record = [], posting = "" } = {}) {
+  const out = [];
+  if (!letter) return out;
+  const mine = corpusOf(...record), post = corpusOf(posting);
+  (letter.paragraphs || []).forEach((p, i) => {
+    const where = "Paragraph " + (i + 1), lower = String(p).toLowerCase();
+    for (const term of terms(p)) if (!known(mine, term) && !known(post, term)) out.push({ level: "error", where, text: p, term, msg: '"' + term + '" isn\'t in your record or the job posting.' });
+    for (const num of String(p).match(/\d[\d,.]*%?/g) || []) if (!mine.nums.has(numKey(num)) && !post.nums.has(numKey(num))) out.push({ level: "error", where, text: p, term: num, msg: 'The number "' + num + '" isn\'t in your record or the posting.' });
+    for (const f of FILLER) if (lower.includes(f)) out.push({ level: "style", where, text: p, term: f, msg: 'Filler word: "' + f + '".' });
+  });
+  const words = (letter.paragraphs || []).join(" ").split(/\s+/).filter(Boolean).length;
+  if (words > 400) out.push({ level: "style", where: "Whole letter", text: "", msg: words + " words. Aim for 250 to 350 so it fits on one page and gets read." });
+  return out;
+}
+
+// How well the record covers the posting, as plain counts. An item counts when the gap report matched it,
+// the student confirmed it, or the record itself names it.
+export function matchSummary(gap, { yes = [], resume = null, bank = [], verified = [], facts = [] } = {}) {
+  if (!gap) return null;
+  const rec = corpusOf(resume, bank, verified, facts);
+  const said = [...(gap.matched || []).map(m => m && m.item), ...yes.map(y => y && y.item)].filter(Boolean).map(x => flat(x));
+  const has = item => { const f = flat(item); return said.some(s => s && (s === f || s.includes(f) || f.includes(s))) || foundIn(rec, item); };
+  const count = list => { const l = (list || []).filter(Boolean); return { met: l.filter(has).length, of: l.length }; };
+  return { required: count(gap.required), preferred: count(gap.preferred) };
+}
+export function matchText(m) {
+  if (!m) return "";
+  const part = (c, what) => c.of ? c.met + " of " + c.of + " " + what : "";
+  const bits = [part(m.required, "required"), part(m.preferred, "preferred")].filter(Boolean);
+  return bits.length ? "Matches " + bits.join(" and ") + (bits.length > 1 || m.required.of ? " qualifications" : "") : "";
+}

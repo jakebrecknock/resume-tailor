@@ -349,6 +349,36 @@ dialog#cmp[open] { display: flex; flex-direction: column; gap: 10px; }
 .cmp-legend .cmp-tag.add { color: var(--ok); }
 .cmp-legend .cmp-tag.move { color: var(--maybe); }
 
+/* ---------- layout picker, cover letter, match, tracker, undo ---------- */
+.tpl { margin: 0; padding: 0; border: 0; }
+.tpl legend { font: 700 18px/1.2 var(--head); padding: 0; }
+.tpl > p { margin: 4px 0 10px; }
+.tpl-opts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr)); gap: 8px; }
+.tpl-opt { display: flex; gap: 10px; align-items: flex-start; padding: 12px 14px; border: 1px solid var(--rule-strong); border-radius: 10px; background: var(--surface); cursor: pointer; }
+.tpl-opt input { margin: 3px 0 0; width: 18px; height: 18px; accent-color: var(--accent); flex: none; }
+.tpl-opt span { display: grid; gap: 2px; }
+.tpl-opt:has(input:checked) { border-color: var(--accent); background: var(--accent-tint); }
+.tpl-opt:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
+.match { margin: 10px 0 0; font: 700 18px/1.35 var(--head); }
+.cover textarea { font-size: 16px; }
+.track { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; margin-top: 10px; }
+.track select { width: auto; min-height: 40px; padding: 6px 10px; font-size: 15px; font-weight: 700; }
+.track select.st-applied, .track select.st-interviewing { border-color: var(--accent); color: var(--accent); }
+.track select.st-offer { border-color: var(--ok); color: var(--ok); }
+.track select.st-rejected, .track select.st-withdrawn { color: var(--dim); }
+.track-date { display: flex; gap: 8px; align-items: center; font-size: 15px; color: var(--dim); }
+.track-date input { width: auto; min-height: 40px; padding: 6px 10px; font-size: 15px; color: var(--ink); background: var(--surface); border: 1px solid var(--field); border-radius: 8px; }
+.track-note { margin-top: 8px; }
+.track-note summary { font-size: 15px; padding: 2px 0; }
+.track-note textarea { font-size: 15px; margin-top: 4px; }
+#pastStatusRow { margin: 0 0 12px; }
+#pastStatusRow select { width: auto; min-height: 40px; padding: 6px 10px; font-size: 15px; }
+.undo-row { margin-top: 10px; }
+.undo-row .btn { min-height: 40px; padding: 0 14px; font-size: 15px; }
+.bot:empty { display: none; }
+.bot { margin-top: 10px; }
+dialog#reportDlg { width: min(560px, calc(100vw - 24px)); max-height: calc(100vh - 48px); overflow: auto; padding: 24px 26px 28px; }
+
 /* ---------- skill groups ---------- */
 .scratch-line { margin: 14px 0 0; color: var(--dim); }
 .grp-box { margin-top: 18px; padding: 16px 18px 18px; background: var(--surface); border: 1px solid var(--rule); border-radius: 12px; }
@@ -452,10 +482,11 @@ dialog#cmp[open] { display: flex; flex-direction: column; gap: 10px; }
   .base-thumb .sheet { transform: scale(calc(96 / 612)); }
   .base-info .row { gap: 8px 14px; }
   .base-info .row > .btn { flex: 1 1 100%; }
+  .base-info .undo-row > .btn { flex: 1 1 0; }
   .past-acts { width: 100%; }
   .proof-bed { padding: 10px 10px 24px; }
   .proof-bar { padding: 14px 14px 0; }
-  dialog#acct { padding: 20px 18px 24px; }
+  dialog#acct, dialog#reportDlg { padding: 20px 18px 24px; }
   dialog#cmp { width: 100vw; height: 100dvh; max-height: 100dvh; padding: 14px; border-radius: 0; }
   .cmp-tabs { display: flex; }
   .cmp-tabs .btn { flex: 1; }

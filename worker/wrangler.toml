@@ -16,6 +16,12 @@ ADMIN_EMAILS = "jakebrecknock@icloud.com"   # these sign-ins get the unlimited p
 # Sign-in code emails (sent through Resend; needs the RESEND_API_KEY secret and a verified domain)
 EMAIL_FROM = "Resume Tailor <sign-in@jakebrecknock.com>"
 EMAIL_DAILY_LIMIT = "95"         # Resend's free plan allows 100 a day
+SITE_URL = "https://jakebrecknock.com/resume-tailor"   # used in developer alert emails
+REPORT_DAILY_LIMIT = "30"        # "Report a problem" submissions per day, all users
+ALERT_MIN_ERRORS = "10"          # the daily check emails you only when yesterday had at least this many errors (and 3x the week before)
+# Secrets, set with "npx wrangler secret put NAME" (never in this file):
+#   ALERT_EMAIL         where developer alerts and problem reports go
+#   TURNSTILE_SITE_KEY  and TURNSTILE_SECRET, from Cloudflare > Turnstile (the bot check is off until both are set)
 
 # Accounts database (free tier). Create it, then paste its id here:
 #   npx wrangler d1 create resume-tailor

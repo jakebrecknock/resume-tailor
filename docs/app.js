@@ -1,9 +1,12 @@
-import { buildTex, estLines, BUDGET } from "./latex.js";
+import { buildTex, buildLetterTex, estLines, BUDGET, TEMPLATES } from "./latex.js";
 import { enforce, norm } from "./rules.js";
 import { parsePartial, parseFinal } from "./partial-json.js";
-import { checkExtraction, checkTailored, checkGap, checkBase, flaggedTerms, reconcileGap } from "./checks.js";
+import { checkExtraction, checkTailored, checkGap, checkBase, checkLetter, matchSummary, matchText, flaggedTerms, reconcileGap } from "./checks.js";
 import { sortByDate } from "./dates.js";
 import { compareResumes } from "./compare.js";
+import { zipFiles } from "./zip.js";
+import { resumeDocx, letterDocx } from "./docx.js";
+import { spellCheck, replaceWord, letterWords, spellCheckText } from "./spell.js";
 import { mountEditor, tidy, blankResume } from "./editor.js";
 import { API_BASE } from "./config.js";
 
@@ -11,7 +14,7 @@ import { API_BASE } from "./config.js";
 // The record (resume, verified skills, added experience, confirmed details) is the core of the tool.
 // It lives in this browser, and for signed-in users with "Remember my profile" on, on the server too.
 const KEY = "resumeTailor.v1", TOKEN = "resumeTailor.token";
-const blank = () => ({ step: 1, major: "", text: "", resume: null, groups: null, checks: {}, verified: [], bank: [], facts: [], job: "", gap: null, answers: {}, strong: {}, result: null, profileAt: 0, history: [] });
+const blank = () => ({ step: 1, major: "", text: "", resume: null, groups: null, checks: {}, verified: [], bank: [], facts: [], job: "", gap: null, answers: {}, strong: {}, result: null, profileAt: 0, history: [], undo: [], redo: [], spellIgnore: [] });
 let S = blank();
 try { const raw = localStorage.getItem(KEY); if (raw) S = { ...blank(), ...JSON.parse(raw) }; } catch {}
 delete S.site; if (!(S.step >= 0 && S.step <= 4)) S.step = 1; // older saves
@@ -24,10 +27,42 @@ let token = null; try { token = localStorage.getItem(TOKEN); } catch {}
 
 let pushTimer = null;
 function save(profileChanged) {
-  if (profileChanged) S.profileAt = Date.now();
+  if (profileChanged) { S.profileAt = Date.now(); noteBase("your edits"); }
   try { localStorage.setItem(KEY, J(S)); } catch {}
   if (profileChanged && me && me.user.cloudSave) { clearTimeout(pushTimer); pushTimer = setTimeout(pushProfile, 800); }
 }
+
+/* ================= undo for the base resume ================= */
+// Every change to the base resume can be undone and redone: hand edits (a burst of typing is one step),
+// date order, skill groups, Claude's corrections, reading a new resume and starting from scratch.
+let baseShadow = J(S.resume ?? null), lastEdit = 0;
+function noteBase(label) {
+  const now = J(S.resume ?? null);
+  if (now === baseShadow) return;
+  const burst = label === "your edits" && Date.now() - lastEdit < 2500 && S.undo.length && S.undo[S.undo.length - 1].label === "your edits";
+  if (!burst) { S.undo.push({ r: baseShadow, label }); if (S.undo.length > 25) S.undo.shift(); }
+  if (label === "your edits") lastEdit = Date.now();
+  S.redo = []; baseShadow = now; renderUndo();
+}
+function undoBase(dir) {
+  const from = dir < 0 ? S.undo : S.redo, to = dir < 0 ? S.redo : S.undo, step = from.pop();
+  if (!step) return;
+  to.push({ r: J(S.resume ?? null), label: step.label });
+  S.resume = JSON.parse(step.r); baseShadow = step.r; lastEdit = 0;
+  save(true);
+  $("fixBox").hidden = !S.resume; showSheet(S.resume, "Your resume"); remountBaseEditor(); renderReadChecks(); if (S.step === 0) renderHome(); renderUndo();
+  const msg = (dir < 0 ? "Undid " : "Redid ") + step.label + ".";
+  for (const id of ["s0", "s1"]) { $(id).className = "status"; $(id).textContent = S.step === 0 ? (id === "s0" ? msg : "") : (id === "s1" ? msg : ""); }
+}
+function renderUndo() {
+  for (const k of ["0", "1"]) {
+    const u = document.getElementById("undo" + k), r = document.getElementById("redo" + k); if (!u) continue;
+    const lu = S.undo[S.undo.length - 1], lr = S.redo[S.redo.length - 1];
+    u.disabled = !lu; u.setAttribute("aria-label", lu ? "Undo " + lu.label : "Undo"); u.title = lu ? "Undo " + lu.label : "Nothing to undo";
+    r.disabled = !lr; r.setAttribute("aria-label", lr ? "Redo " + lr.label : "Redo"); r.title = lr ? "Redo " + lr.label : "Nothing to redo";
+  }
+}
+document.addEventListener("click", e => { const b = e.target.closest("[data-undo]"); if (b) undoBase(+b.dataset.undo); });
 
 /* ================= server calls ================= */
 const ERR = {
@@ -35,7 +70,9 @@ const ERR = {
   login_required: "Sign in to use this step. It's free.",
   quota_exceeded: "You've used this month's free tailored resumes.",
   daily_limit: "You've hit today's limit. Try again tomorrow.",
-  bad_key: "The site's Claude connection isn't working right now. Try again later.",
+  bad_key: "Claude isn't available right now. Try again later.",
+  unavailable: "Claude isn't available right now. Try again later.",
+  bot_check: "The quick check that you're a person didn't go through. Try again.",
   busy: "Claude is busy right now. Try again in a minute.",
   rate_limited: "Too many requests at once. Wait a minute, then try again.",
   too_large: "That's too much text. Try a shorter resume or posting.",
@@ -65,7 +102,9 @@ function report(code) {
   try { fetch(API_BASE + "/api/event", { method: "POST", body: J({ code }), keepalive: true }).catch(() => {}); } catch {}
 }
 window.addEventListener("error", () => report("page_error"));
+let lastError = "";
 function failText(e) {
+  if (e && e.code) lastError = e.code;
   if (e && e.code === "quota_exceeded" && e.resetsAt) return ERR.quota_exceeded + " They reset on " + new Date(e.resetsAt).toLocaleDateString(undefined, { month: "long", day: "numeric", timeZone: "UTC" }) + ".";
   return ERR[e && e.code] || ERR.upstream_error;
 }
@@ -114,8 +153,8 @@ async function callClaude(task, data, { stopBtn, statusEl, label, onText }) {
   } finally { clearInterval(tick); if (onText && onText.cancel) onText.cancel(); stopBtn.hidden = true; document.querySelector(".led").classList.remove("busy"); if (me) refreshMe(); }
 }
 
-async function compilePdf(resume) {
-  const res = await fetch(API_BASE + "/api/pdf", { method: "POST", headers: { "Content-Type": "application/json", ...authHeaders() }, body: J({ resume }) });
+async function compilePdf(resume, { template = "jake", letter = null, date = "" } = {}) {
+  const res = await fetch(API_BASE + "/api/pdf", { method: "POST", headers: { "Content-Type": "application/json", ...authHeaders() }, body: J({ resume, template, letter, date }) });
   if (!res.ok) { let b = {}; try { b = await res.json(); } catch {} throw { code: b.error || "compile_failed" }; }
   return await res.blob();
 }
@@ -141,7 +180,7 @@ async function pullProfile() {
       if (d.resume) S.resume = d.resume;
       S.verified = d.verified || []; S.bank = d.bank || []; S.facts = d.facts || [];
       for (const v of S.verified) S.checks[v.skill] = { on: true, ev: v.where };
-      S.profileAt = d.updatedAt; save(false);
+      S.profileAt = d.updatedAt; baseShadow = J(S.resume ?? null); save(false);
       setMsg("Loaded your saved profile.");
       go(S.step, { replace: true });
     } else if (!localEmpty) pushProfile();
@@ -192,11 +231,11 @@ const EMAIL_ERR = {
   email_unavailable: "Email sign-in isn't available right now. Use another way to sign in.",
   code_expired: "That code has expired. Send a new one.",
   too_many_tries: "Too many wrong codes. Send a new one.",
-  rate_limited: ERR.rate_limited, offline: ERR.offline
+  rate_limited: ERR.rate_limited, offline: ERR.offline, bot_check: ERR.bot_check
 };
 function emailMsg(text, bad) { const m = $("emailMsg"); if (m) { m.className = "status" + (bad ? " err" : ""); m.textContent = text; } }
 async function sendCode(email) {
-  try { await api("/auth/email/start", { method: "POST", body: { email } }); emailFlow = { email }; return true; }
+  try { const turnstile = await botToken($("emailBot")); await api("/auth/email/start", { method: "POST", body: { email, turnstile } }); emailFlow = { email }; return true; }
   catch (e) { emailMsg(e.code === "wait" && e.retryIn ? "A code was just sent. Wait " + e.retryIn + " seconds before asking for another." : EMAIL_ERR[e.code] || "The code couldn't be sent. Try again.", true); return false; }
 }
 function wireEmail() {
@@ -243,16 +282,16 @@ function renderAccount() {
     if (config.emailLogin && !emailFlow) form =
       '<form class="email-form" id="emailForm" novalidate><label class="f" for="emailIn">Email</label>' +
       '<div class="email-row"><input type="email" id="emailIn" autocomplete="email" inputmode="email" spellcheck="false" placeholder="name@example.com" required>' +
-      '<button class="btn btn-solid" type="submit" id="emailSend">Send code</button></div>' +
+      '<button class="btn btn-solid" type="submit" id="emailSend">Send code</button></div><div class="bot" id="emailBot"></div>' +
       "<p class='dim small'>New here? This makes your account. We'll email you a 6-digit code; there's no password to remember.</p></form>";
     else if (config.emailLogin) form =
       '<form class="email-form" id="codeForm" novalidate><p>We sent a 6-digit code to <b>' + h(emailFlow.email) + "</b>. It works for 10 minutes. Check spam if it isn't there.</p>" +
       '<label class="f" for="codeIn">Code</label><div class="email-row"><input type="text" id="codeIn" class="code-in" autocomplete="one-time-code" inputmode="numeric" pattern="[0-9]*" maxlength="7" placeholder="123456" required>' +
       '<button class="btn btn-solid" type="submit" id="codeGo">Sign in</button></div>' +
-      '<div class="row"><button class="linkish" type="button" id="codeResend">Send a new code</button><button class="linkish" type="button" id="codeBack">Use a different email</button></div></form>';
+      '<div class="row"><button class="linkish" type="button" id="codeResend">Send a new code</button><button class="linkish" type="button" id="codeBack">Use a different email</button></div><div class="bot" id="emailBot"></div></form>';
     const methods = form ? form + (oauth ? '<p class="or">or</p><div class="row oauth">' + oauth + "</div>" : "") : oauth ? '<div class="row">' + oauth + "</div>" : '<p class="dim">Sign-in isn\'t set up on this site yet.</p>';
     b.innerHTML = intro + methods + '<p class="status" id="emailMsg" role="status" aria-live="polite"></p>' +
-      '<p class="dim small">By signing in you agree to the <a href="terms.html">Terms</a> and <a href="privacy.html">Privacy Policy</a>. Signing in with Google or GitHub using the same email reaches the same account. Your profile is remembered on the server; you can turn that off or delete everything at any time.</p>';
+      '<p class="dim small">You must be 16 or older to make an account. By signing in you agree to the <a href="terms.html">Terms</a> and <a href="privacy.html">Privacy Policy</a>. Signing in with Google or GitHub using the same email reaches the same account. Your profile is remembered on the server; you can turn that off or delete everything at any time.</p>';
     wireEmail();
     return;
   }
@@ -342,7 +381,8 @@ function findingsHTML(list, title) {
   if (!list.length) return "";
   const name = { error: "Probably wrong", check: "Check this", style: "Polish" };
   const fix = f => f.fix === "sort" ? '<div class="row"><button class="btn" type="button" data-fix="sort" data-si="' + f.si + '">Put ' + h(f.where) + " in date order</button></div>"
-    : f.fix === "group" ? '<div class="row"><button class="btn" type="button" data-fix="group">Group my skills</button></div>' : "";
+    : f.fix === "group" ? '<div class="row"><button class="btn" type="button" data-fix="group">Group my skills</button></div>'
+    : f.fix === "spell" ? '<div class="row">' + (f.suggestions || []).slice(0, 2).map(w => '<button class="btn" type="button" data-spellfix="' + h(f.word) + '" data-to="' + h(w) + '">Change to "' + h(w) + '"</button>').join("") + '<button class="linkish" type="button" data-spellignore="' + h(f.word) + '">Ignore "' + h(f.word) + '"</button></div>' : "";
   return '<div class="findings"><h3>' + h(title) + "</h3>" + list.map(f => '<div class="finding ' + f.level + '"><span class="lvl">' + name[f.level] + ": " + h(f.where) + "</span><div>" + h(f.msg) + "</div>" + (f.text && f.text !== f.term ? "<q>" + h(f.text) + "</q>" : "") + fix(f) + "</div>").join("") + "</div>";
 }
 
@@ -374,24 +414,6 @@ async function showPdf(blob, label) {
 }
 const saveBlob = (blob, name) => { const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); };
 const fileBase = () => ((S.resume && S.resume.name ? S.resume.name.replace(/[^A-Za-z0-9 _-]/g, "").trim().replace(/\s+/g, "_") : "") || "resume");
-// Store-only .zip, for Overleaf's Upload Project.
-function zipFiles(files) {
-  const enc = new TextEncoder(), parts = [], central = [];
-  let offset = 0;
-  for (const f of files) {
-    const name = enc.encode(f.name), data = enc.encode(f.text);
-    let c = -1; for (const b of data) { c ^= b; for (let k = 0; k < 8; k++) c = (c >>> 1) ^ (0xEDB88320 & -(c & 1)); } const crc = (c ^ -1) >>> 0;
-    const hdr = isCentral => { const b = new DataView(new ArrayBuffer(isCentral ? 46 : 30)); let o = 0; const u32 = v => { b.setUint32(o, v, true); o += 4; }, u16 = v => { b.setUint16(o, v, true); o += 2; };
-      u32(isCentral ? 0x02014b50 : 0x04034b50); if (isCentral) u16(20); u16(20); u16(0x0800); u16(0); u16(0); u16(0x21); u32(crc); u32(data.length); u32(data.length); u16(name.length); u16(0);
-      if (isCentral) { u16(0); u16(0); u16(0); u32(0); u32(offset); } return new Uint8Array(b.buffer); };
-    const loc = hdr(false); parts.push(loc, name, data); central.push(hdr(true), name);
-    offset += loc.length + name.length + data.length;
-  }
-  const cenLen = central.reduce((a, x) => a + x.length, 0), end = new DataView(new ArrayBuffer(22));
-  end.setUint32(0, 0x06054b50, true); end.setUint16(8, files.length, true); end.setUint16(10, files.length, true); end.setUint32(12, cenLen, true); end.setUint32(16, offset, true);
-  return new Blob([...parts, ...central, new Uint8Array(end.buffer)], { type: "application/zip" });
-}
-
 /* ================= steps ================= */
 const NAMES = ["Resume", "Record", "Job", "Result"];
 function canGo(n) { return n === 0 || n === 1 || (n === 2 && !!S.resume) || (n === 3 && !!S.resume && S.verified.length > 0) || (n === 4 && !!S.result); }
@@ -435,20 +457,51 @@ function jobLine(job) {
 }
 const pastName = it => it.title || it.role || it.jobLine || "Tailored resume";
 const pastCompany = it => (it.title ? "" : it.company || "");
+const STATUS = [["saved", "Not applied yet"], ["applied", "Applied"], ["interviewing", "Interviewing"], ["offer", "Offer"], ["rejected", "Not moving forward"], ["withdrawn", "Withdrew"]];
+const todayISO = () => { const d = new Date(); return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"); };
+function pastRow(it) {
+  const id = h(it.id), name = h(pastName(it)), status = it.status || "saved";
+  const meta = ["Made " + when(it.at) + (it.updated && it.updated - it.at > 60000 ? ", edited " + when(it.updated) : ""), matchText(it.match), it.cover ? "Cover letter written" : ""].filter(Boolean).join(". ");
+  return '<li class="past-row" data-id="' + id + '"><div class="past-main"><b>' + name + "</b>" + (pastCompany(it) ? '<span class="dim"> at ' + h(pastCompany(it)) + "</span>" : "") + '<div class="dim small">' + h(meta) + ".</div>" +
+    '<div class="track"><label class="sr" for="st-' + id + '">Where the application for ' + name + ' stands</label><select id="st-' + id + '" data-status="' + id + '" class="st-' + status + '">' + STATUS.map(([k, lab]) => '<option value="' + k + '"' + (k === status ? " selected" : "") + ">" + lab + "</option>").join("") + "</select>" +
+    (status !== "saved" ? '<label class="track-date">Applied on <input type="date" data-applied="' + id + '" value="' + h(it.appliedOn || "") + '"></label>' : "") + "</div>" +
+    '<details class="track-note"' + (it.note ? " open" : "") + '><summary>' + (it.note ? "Note" : "Add a note") + '</summary><label class="sr" for="nt-' + id + '">Note about ' + name + '</label><textarea id="nt-' + id + '" rows="2" maxlength="500" data-note="' + id + '" placeholder="e.g. Recruiter: Sam Lee. Interview on the 14th.">' + h(it.note || "") + "</textarea></details>" +
+    '<form class="ren-form" data-renform="' + id + '" hidden><label class="sr" for="ren-' + id + '">New name for this resume</label><div class="email-row"><input type="text" id="ren-' + id + '" maxlength="120" value="' + h(pastName(it) + (pastCompany(it) ? " at " + pastCompany(it) : "")) + '"><button class="btn" type="submit">Save</button></div></form></div>' +
+    '<div class="past-acts"><button class="btn" type="button" data-open="' + id + '">Open</button><button class="btn" type="button" data-tex="' + id + '">Download .tex</button><button class="linkish" type="button" data-ren="' + id + '" aria-label="Rename ' + name + '">Rename</button><button class="linkish danger" type="button" data-del="' + id + '">Delete</button></div></li>';
+}
+// Tracker changes save at once and follow the person to other devices.
+let notePush = null;
+$("pastList").addEventListener("change", e => {
+  const sid = e.target.dataset.status, aid = e.target.dataset.applied;
+  const it = (S.history || []).find(x => x.id === (sid || aid)); if (!it) return;
+  if (sid) { it.status = e.target.value; it.statusAt = Date.now(); if (it.status !== "saved" && !it.appliedOn) it.appliedOn = todayISO(); }
+  if (aid) it.appliedOn = e.target.value;
+  save(false); pushResume(it);
+  if (sid) { renderHome(); const el = $("st-" + it.id); if (el) el.focus(); homeMsg("Marked " + pastName(it) + ": " + STATUS.find(x => x[0] === it.status)[1].toLowerCase() + "."); }
+});
+$("pastList").addEventListener("input", e => {
+  const nid = e.target.dataset.note; if (!nid) return;
+  const it = (S.history || []).find(x => x.id === nid); if (!it) return;
+  it.note = e.target.value.slice(0, 500); save(false);
+  clearTimeout(notePush); notePush = setTimeout(() => pushResume(it), 800);
+});
+$("pastStatus").addEventListener("change", renderHome);
 const pastFile = it => (it.company || it.title || it.role || it.jobLine || "").replace(/[^A-Za-z0-9]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 40);
 const newId = () => "r" + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
 function remember() {
   const R = S.result; if (!R) return;
   if (!R.id) { R.id = newId(); R.at = Date.now(); }
   const g = S.gap || {}, prev = (S.history || []).find(x => x.id === R.id) || {};
-  const it = { id: R.id, at: R.at, updated: Date.now(), role: g.role || "", company: g.company || "", title: prev.title || "", jobLine: prev.jobLine || jobLine(S.job), job: S.job || "", resume: R.resume, notes: R.notes, changes: R.changes, cut: R.cut, warnings: R.warnings, findings: R.findings, yes: R.yes, suggestions: R.suggestions, added: R.added, gap: g, answers: S.answers };
+  const it = { id: R.id, at: R.at, updated: Date.now(), role: g.role || "", company: g.company || "", title: prev.title || "", jobLine: prev.jobLine || jobLine(S.job), job: S.job || "",
+    status: prev.status || "saved", statusAt: prev.statusAt, appliedOn: prev.appliedOn || "", note: prev.note || "", cover: R.cover || null, template: R.template || "jake",
+    match: matchSummary(g, { yes: R.yes || [], resume: S.resume, bank: S.bank, verified: S.verified, facts: S.facts }), resume: R.resume, notes: R.notes, changes: R.changes, cut: R.cut, warnings: R.warnings, findings: R.findings, yes: R.yes, suggestions: R.suggestions, added: R.added, gap: g, answers: S.answers };
   S.history = [it, ...(S.history || []).filter(x => x.id !== it.id)].slice(0, HISTORY_MAX);
   save(false); pushResume(it);
 }
 function openPast(id) {
   const it = (S.history || []).find(x => x.id === id); if (!it) return;
   S.gap = it.gap || {}; S.answers = it.answers || {}; S.job = it.job || ""; S.strong = {};
-  S.result = { id: it.id, at: it.at, resume: it.resume, notes: it.notes || [], changes: it.changes || [], cut: it.cut || [], warnings: it.warnings || [], findings: it.findings || [], yes: it.yes || [], suggestions: it.suggestions || [], added: it.added || [], pages: null };
+  S.result = { id: it.id, at: it.at, resume: it.resume, cover: it.cover || null, template: it.template || "jake", notes: it.notes || [], changes: it.changes || [], cut: it.cut || [], warnings: it.warnings || [], findings: it.findings || [], yes: it.yes || [], suggestions: it.suggestions || [], added: it.added || [], pages: null };
   save(false); go(4);
 }
 async function deletePast(id) {
@@ -474,21 +527,25 @@ function renderHome() {
   if (S.resume) {
     $("hBase").innerHTML = '<div class="base"><div class="base-thumb" aria-hidden="true"><div class="sheet">' + sheetHTML(S.resume) + '</div></div><div class="base-info"><b class="base-name">' + h(S.resume.name || "Your resume") + '</b>' +
       '<p class="dim small">Every tailored resume starts from this one. Nothing that isn\'t here or in your record gets added.</p>' +
-      '<div class="row"><button class="btn" type="button" data-home-go="1">Edit base resume</button><button class="btn" type="button" id="basePdfHome">Download PDF</button><button class="linkish" type="button" id="baseTexHome">Download .tex</button></div></div></div>';
+      '<div class="row"><button class="btn" type="button" data-home-go="1">Edit base resume</button><button class="btn" type="button" id="basePdfHome">Download PDF</button><button class="linkish" type="button" id="baseTexHome">Download .tex</button></div>' +
+      '<div class="row undo-row"><button class="btn" id="undo0" type="button" data-undo="-1">Undo</button><button class="btn" id="redo0" type="button" data-undo="1">Redo</button></div></div></div>';
     $("basePdfHome").onclick = () => { tidy(S.resume); pdfButton($("basePdfHome"), S.resume, $("s0"), "Your base resume (PDF)"); };
     $("baseTexHome").onclick = () => saveBlob(new Blob([buildTex(tidy(JSON.parse(J(S.resume))))], { type: "application/x-tex" }), fileBase() + "_Resume.tex");
   } else $("hBase").innerHTML = '<p class="dim">You haven\'t added your resume yet. Start there: it becomes the base every tailored resume is built from.</p>';
 
-  // Resumes you've tailored, filed by job and company
+  // Resumes you've tailored, filed by job and company, with where each application stands
   const hist = S.history || [];
+  $("pastStatusRow").hidden = hist.length < 2;
   $("pastFilterRow").hidden = hist.length < 4;
-  const q = hist.length < 4 ? "" : $("pastFilter").value.trim().toLowerCase();
-  const shown = q ? hist.filter(it => [pastName(it), it.company, it.role, it.jobLine].join(" ").toLowerCase().includes(q)) : hist;
-  $("pastList").innerHTML = hist.length ? (shown.length ? '<ul class="past">' + shown.map(it => '<li class="past-row" data-id="' + h(it.id) + '"><div class="past-main"><b>' + h(pastName(it)) + "</b>" + (pastCompany(it) ? '<span class="dim"> at ' + h(pastCompany(it)) + "</span>" : "") + '<div class="dim small">Made ' + h(when(it.at)) + (it.updated && it.updated - it.at > 60000 ? ", edited " + h(when(it.updated)) : "") + '</div>' +
-      '<form class="ren-form" data-renform="' + h(it.id) + '" hidden><label class="sr" for="ren-' + h(it.id) + '">New name for this resume</label><div class="email-row"><input type="text" id="ren-' + h(it.id) + '" maxlength="120" value="' + h(pastName(it) + (pastCompany(it) ? " at " + pastCompany(it) : "")) + '"><button class="btn" type="submit">Save</button></div></form></div>' +
-      '<div class="past-acts"><button class="btn" type="button" data-open="' + h(it.id) + '">Open</button><button class="btn" type="button" data-tex="' + h(it.id) + '">Download .tex</button><button class="linkish" type="button" data-ren="' + h(it.id) + '" aria-label="Rename ' + h(pastName(it)) + '">Rename</button><button class="linkish danger" type="button" data-del="' + h(it.id) + '">Delete</button></div></li>').join("") + "</ul>"
-      : '<p class="dim small">No saved resume matches that.</p>')
-    : '<p class="dim small">' + (S.resume ? "None yet. Each resume you tailor is saved here under its job and company so you can open it again." : "Resumes you tailor will be saved here under their job and company.") + "</p>";
+  const counts = Object.fromEntries(STATUS.map(([k]) => [k, hist.filter(it => (it.status || "saved") === k).length]));
+  $("pastCounts").textContent = STATUS.filter(([k]) => k !== "saved" && counts[k]).map(([k, lab]) => counts[k] + " " + lab.toLowerCase()).join(", ");
+  const sel = $("pastStatus"), keep = sel.value || "all";
+  sel.innerHTML = '<option value="all">All (' + hist.length + ")</option>" + STATUS.map(([k, lab]) => '<option value="' + k + '">' + lab + " (" + counts[k] + ")</option>").join("");
+  sel.value = keep;
+  const q = hist.length < 4 ? "" : $("pastFilter").value.trim().toLowerCase(), st = hist.length < 2 ? "all" : sel.value;
+  const shown = hist.filter(it => (st === "all" || (it.status || "saved") === st) && (!q || [pastName(it), it.company, it.role, it.jobLine, it.note].join(" ").toLowerCase().includes(q)));
+  $("pastList").innerHTML = hist.length ? (shown.length ? '<ul class="past">' + shown.map(pastRow).join("") + "</ul>" : '<p class="dim small">No saved resume matches that.</p>')
+    : '<p class="dim small">' + (S.resume ? "None yet. Each resume you tailor is saved here under its job and company, with a place to track the application." : "Resumes you tailor will be saved here under their job and company.") + "</p>";
 
   // Where the saved data lives, next to the button that clears it
   $("dataHint").textContent = me && me.user.cloudSave ? "Your base resume, record and tailored resumes are kept in this browser and on your account, so they follow you to other devices. Clearing removes them from both; your account stays." : me ? "Your base resume, record and tailored resumes are kept in this browser only (Remember my profile is off). Clearing removes them." : "Your base resume, record and tailored resumes are kept in this browser only. Clearing removes them.";
@@ -588,12 +645,14 @@ function renderReadChecks() {
   $("readChecks").innerHTML = findingsHTML(f, f.length ? "Compare these with your original" : "");
   // Structure worth fixing before tailoring, whether the resume came from a PDF or was started here.
   $("baseNotes").innerHTML = S.resume ? findingsHTML(checkBase(S.resume), "Suggestions for your base resume") : "";
+  clearTimeout(baseSpellTimer); baseSpellTimer = setTimeout(() => spellInto("baseSpell", S.resume, "base"), 400);
 }
+let baseSpellTimer = null;
 $("baseNotes").addEventListener("click", e => {
   const b = e.target.closest("[data-fix]"); if (!b) return;
   if (b.dataset.fix === "group") { startGrouping(1); return; }
   const sec = S.resume.sections[+b.dataset.si]; if (!sec) return;
-  sec.entries = sortByDate(sec.entries); save(true); showSheet(S.resume, "Your resume"); remountBaseEditor(); renderReadChecks();
+  sec.entries = sortByDate(sec.entries); noteBase("putting " + sec.title + " in date order"); save(true); showSheet(S.resume, "Your resume"); remountBaseEditor(); renderReadChecks();
   $("s1").className = "status"; $("s1").textContent = "Put " + sec.title + " in date order, most recent first.";
 });
 function remountBaseEditor() { if (!$("baseEditor").hidden) mountEditor($("baseEditor"), S.resume, { onChange: baseEdited }); }
@@ -603,7 +662,7 @@ $("scratch").addEventListener("click", () => {
   const b = $("scratch");
   if (S.resume && !b.dataset.sure) { b.dataset.sure = "1"; b.textContent = "Press again to replace your current resume with a blank one"; return; }
   delete b.dataset.sure; b.textContent = "Start one from scratch";
-  S.resume = blankResume(); S.text = ""; S.result = null; S.gap = null; save(true);
+  S.resume = blankResume(); S.text = ""; S.result = null; S.gap = null; noteBase("starting from scratch"); save(true);
   $("fixBox").hidden = false; $("baseEditor").hidden = false; $("editBase").setAttribute("aria-expanded", "true"); $("editBase").textContent = "Done editing";
   mountEditor($("baseEditor"), S.resume, { onChange: baseEdited });
   showSheet(S.resume, "Your resume"); renderReadChecks();
@@ -618,7 +677,7 @@ $("read").addEventListener("click", async () => {
   $("read").disabled = false;
   if (r === null) { showSheet(S.resume, "Your resume"); return; }
   if (!okResume(r)) { $("s1").className = "status err"; $("s1").textContent = ERR.invalid_json; return; }
-  S.resume = r; S.result = null; S.gap = null; save(true);
+  S.resume = r; S.result = null; S.gap = null; noteBase("reading your resume"); save(true); renderUndo();
   const f = checkExtraction(text, r);
   $("s1").textContent = f.length ? "Done, but " + f.length + " thing" + (f.length > 1 ? "s" : "") + " didn't match your original. Check them below." : "Done. Every fact matched your original. Give the preview a quick look anyway.";
   $("fixBox").hidden = false; go(1);
@@ -630,7 +689,7 @@ $("fixBtn").addEventListener("click", async () => {
   $("fixBtn").disabled = false;
   if (r === null) { showSheet(S.resume, "Your resume"); return; }
   if (!okResume(r)) { $("s1").className = "status err"; $("s1").textContent = ERR.invalid_json; return; }
-  S.resume = r; save(true); $("fix").value = ""; $("s1").textContent = "Fixed. Check the preview again."; showSheet(r, "Your resume"); renderReadChecks();
+  S.resume = r; noteBase("Claude's correction"); save(true); $("fix").value = ""; $("s1").textContent = "Fixed. Check the preview again."; showSheet(r, "Your resume"); renderReadChecks();
 });
 async function pdfButton(btn, resume, statusEl, label) {
   btn.disabled = true; statusEl.className = "status"; statusEl.textContent = "Making your PDF...";
@@ -649,7 +708,7 @@ $("to2").addEventListener("click", () => {
   // Check a tidied copy first, so a half-filled resume keeps its blank lines to fill in.
   const t = tidy(JSON.parse(J(S.resume)));
   if (!String(t.name || "").trim() || !(t.sections || []).some(x => (x.entries || []).length)) { $("s1").className = "status err"; $("s1").textContent = "Add your name and at least one entry first."; return; }
-  S.resume = t; save(true); remountBaseEditor();
+  S.resume = t; noteBase("removing blank lines"); save(true); remountBaseEditor();
   go(2);
 });
 
@@ -716,7 +775,7 @@ for (const k of Object.keys(GRP)) {
     let sk = (S.resume.sections || []).find(x => x.kind === "skills");
     if (!sk) { sk = { kind: "skills", title: "Skills", rows: [] }; S.resume.sections.push(sk); }
     sk.rows = rows.filter(x => x.items.length);
-    syncVerified(); grouping = null; renderGrouping(); save(true); showSheet(S.resume, "Your resume"); remountBaseEditor(); renderReadChecks();
+    syncVerified(); grouping = null; renderGrouping(); noteBase("grouping skills"); save(true); showSheet(S.resume, "Your resume"); remountBaseEditor(); renderReadChecks();
     if (S.step === 0) renderHome(); if (S.step === 2) renderSkills();
     st.className = "status"; st.textContent = "Your skills are now in " + sk.rows.length + " group" + (sk.rows.length > 1 ? "s" : "") + " on your base resume. Use Edit by hand to fine-tune.";
   });
@@ -802,7 +861,9 @@ function renderGap() {
   // Items the tool itself found in the record are already checked; don't flag them again.
   const movedSet = new Set((S.gapMoved || []).map(m => m.item));
   const warn = checkGap(S.resume, { ...g, matched: (g.matched || []).filter(m => !movedSet.has(m.item)) }, S.bank, S.verified);
-  $("gapOut").innerHTML = (g.role || g.company ? "<p><b>" + h([g.role, g.company].filter(Boolean).join(" at ")) + "</b></p>" : "") +
+  const yesNow = (g.possibly_true || []).filter(q => S.answers[q.item] && S.answers[q.item].yes).map(q => ({ item: q.item }));
+  const mt = matchText(matchSummary(g, { yes: yesNow, resume: S.resume, bank: S.bank, verified: S.verified, facts: S.facts }));
+  $("gapOut").innerHTML = (g.role || g.company ? "<p><b>" + h([g.role, g.company].filter(Boolean).join(" at ")) + "</b></p>" : "") + (mt ? '<p class="match">' + h(mt) + ".</p>" : "") +
     '<section class="gsec"><h3><span class="dot ok" aria-hidden="true"></span>Matched</h3>' + list(g.matched, m => "<li><b>" + h(m.item) + "</b>: " + h(m.where) + "</li>") +
     ((S.gapMoved || []).length ? '<p class="dim small">Claude listed ' + h(S.gapMoved.map(m => m.item).join(", ")) + " as missing, but " + (S.gapMoved.length > 1 ? "they're" : "it's") + " in your record, so the tool moved " + (S.gapMoved.length > 1 ? "them" : "it") + " to matched.</p>" : "") +
     findingsHTML(warn, "Double-check these matches") + "</section>" +
@@ -861,7 +922,7 @@ function finish(t, yes, prevCut, sameResume) {
   const findings = checkTailored(S.resume, resume, { verified: S.verified, yes, posting: S.job, sourceText: S.text, bank: S.bank, facts: S.facts });
   const sugg = Array.isArray(t.suggestions) ? t.suggestions.filter(x => x && x.item).slice(0, 8).map(x => ({ item: String(x.item), why: String(x.why || ""), how: String(x.how || "") })) : (prev.suggestions || []);
   const keep = sameResume && prev.id;
-  S.result = { id: keep ? prev.id : newId(), at: keep ? prev.at : Date.now(), resume, notes, changes: Array.isArray(t.changes) ? t.changes : (prev.changes || []), cut: [...prevCut, ...(Array.isArray(t.cut) ? t.cut : [])], warnings, findings, yes, pages: null, suggestions: sugg, added: t.keepAdded ? (prev.added || []) : [] };
+  S.result = { id: keep ? prev.id : newId(), at: keep ? prev.at : Date.now(), resume, notes, template: keep ? prev.template || "jake" : "jake", cover: keep ? prev.cover || null : null, changes: Array.isArray(t.changes) ? t.changes : (prev.changes || []), cut: [...prevCut, ...(Array.isArray(t.cut) ? t.cut : [])], warnings, findings, yes, pages: null, suggestions: sugg, added: t.keepAdded ? (prev.added || []) : [] };
   remember();
   save(false); $("s3").textContent = ""; go(4);
 }
@@ -872,9 +933,10 @@ async function makePdf(R) {
   $("s4").className = "status"; $("s4").textContent = "Compiling your PDF...";
   $("dlPdf").disabled = true;
   try {
-    pdfBlob = await compilePdf(R.resume);
-    R.pages = await showPdf(pdfBlob, "Tailored resume (PDF)"); save(false);
-    $("s4").textContent = R.pages === 1 ? "PDF ready: one page." : "PDF ready, but it runs to " + R.pages + " pages."; $("dlPdf").disabled = false;
+    const tpl = TEMPLATES.find(t => t.id === (R.template || "jake")) || TEMPLATES[0];
+    pdfBlob = await compilePdf(R.resume, { template: tpl.id });
+    R.pages = await showPdf(pdfBlob, "Tailored resume, " + tpl.name + " (PDF)"); save(false);
+    $("s4").textContent = (tpl.id === "jake" ? "" : tpl.name + ": ") + (R.pages === 1 ? "PDF ready: one page." : "PDF ready, but it runs to " + R.pages + " pages" + (tpl.id === "jake" ? "." : " in this layout. Trim it, or pick another layout.")); $("dlPdf").disabled = false;
     $("trimBox").hidden = R.pages <= 1;
   } catch (e) {
     report(e && e.code === "compile_failed" ? "compile_failed" : "pdf_render_failed");
@@ -898,22 +960,28 @@ function renderResult() {
   const marks = flaggedTerms(findings).map(term => ({ term, level: (findings.find(f => f.term === term) || {}).level }));
   const missing = [...(g.possibly_true || []).filter(q => S.answers[q.item] && S.answers[q.item].yes === false).map(q => q.item), ...(g.not_true || []).map(x => x.item)];
   const errs = findings.filter(f => f.level === "error").length;
+  const tplNow = R.template || "jake";
   $("resOut").innerHTML =
-    "<div class='row' style='margin-top:0'><button class='btn btn-solid' id='dlPdf' type='button' disabled>Download PDF</button><button class='btn' id='dlTex' type='button'>Download .tex</button><button class='btn' id='dlZip' type='button'>Overleaf .zip</button><button class='btn' id='copyTex' type='button'>Copy .tex</button><span class='dim small' id='copyMsg'></span></div>" +
+    '<fieldset class="tpl"><legend>Layout</legend><p class="dim small">Jake\'s Resume is the default. Pick another to see your resume in it; downloads use the one you pick.</p><div class="tpl-opts">' +
+      TEMPLATES.map(t => '<label class="tpl-opt"><input type="radio" name="tpl" value="' + t.id + '"' + (t.id === tplNow ? " checked" : "") + '><span><b>' + h(t.name) + '</b><span class="dim small">' + h(t.note) + "</span></span></label>").join("") + "</div></fieldset>" +
+    "<div class='row'><button class='btn btn-solid' id='dlPdf' type='button' disabled>Download PDF</button><button class='btn' id='dlDocx' type='button'>Download Word</button><button class='btn' id='dlTex' type='button'>Download .tex</button><button class='btn' id='dlZip' type='button'>Overleaf .zip</button><button class='btn' id='copyTex' type='button'>Copy .tex</button><span class='dim small' id='copyMsg'></span></div>" +
     "<div class='row'><button class='btn' id='cmpBtn' type='button' aria-haspopup='dialog'>Compare with original</button><button class='btn' id='editRes' type='button' aria-expanded='false' aria-controls='resEditor'>Edit by hand</button><button class='btn btn-solid' id='applyEdits' type='button' hidden>Update PDF and checks</button></div><div class='editor' id='resEditor' hidden></div>" +
     '<div class="warn" id="trimBox" hidden>This runs past one page. <div class="row" style="margin-top:10px"><button class="btn" id="trimBtn" type="button">Trim to one page</button></div></div>' +
     (findings.length ? '<div class="warn"><b>' + (errs ? errs + " thing" + (errs > 1 ? "s" : "") + " may not be true. Check before you send." : "A few things to check before you send.") + '</b><div class="row" style="margin-top:10px"><button class="btn" id="showFlags" type="button">Highlight them on the page</button><button class="btn" id="showPdf" type="button">Back to the PDF</button></div></div>' : "") +
-    findingsHTML(findings, "Checks") +
+    findingsHTML(findings, "Checks") + '<div id="resSpell"></div>' +
     (R.warnings.length ? '<div class="warn"><b>Fixed automatically</b><ul>' + R.warnings.map(w => "<li>" + h(w) + "</li>").join("") + "</ul></div>" : "") +
     notesHTML(R.notes) +
-    "<h3>Gap report</h3><p class='small'><b>Matched:</b> " + h((g.matched || []).map(m => m.item).join(", ") || "none") + "<br><b>Confirmed by you:</b> " + h(R.yes.map(y => y.item).join(", ") || "none") + "<br><b>Missing, not added:</b> " + h(missing.join(", ") || "none") + "</p>" +
+    "<h3>Gap report</h3>" + (matchText(matchSummary(g, { yes: R.yes, resume: S.resume, bank: S.bank, verified: S.verified, facts: S.facts })) ? "<p class='match'>" + h(matchText(matchSummary(g, { yes: R.yes, resume: S.resume, bank: S.bank, verified: S.verified, facts: S.facts }))) + ".</p>" : "") + "<p class='small'><b>Matched:</b> " + h((g.matched || []).map(m => m.item).join(", ") || "none") + "<br><b>Confirmed by you:</b> " + h(R.yes.map(y => y.item).join(", ") || "none") + "<br><b>Missing, not added:</b> " + h(missing.join(", ") || "none") + "</p>" +
     "<h3>What changed and why</h3>" + list(R.changes, c => "<li><b>" + h(c.change) + "</b> " + h(c.why) + "</li>") +
     (R.cut.length ? "<h3>Cut to fit one page</h3>" + list(R.cut, c => "<li>" + h(c) + "</li>") : "") +
-    suggestionsHTML(R) +
+    suggestionsHTML(R) + coverHTML(R) +
     "<details><summary>See the LaTeX</summary><pre class='tex' id='texOut'></pre></details>" +
     '<p class="small dim" style="margin-top:16px">To edit it yourself: on <a href="https://www.overleaf.com/project" target="_blank" rel="noopener">overleaf.com</a>, choose New Project, then Upload Project, and pick the .zip.</p>';
-  const tex = () => buildTex(tidy(R.resume));
+  const tex = () => buildTex(tidy(R.resume), { template: R.template || "jake" });
   $("texOut").textContent = tex();
+  $("dlDocx").onclick = () => saveBlob(resumeDocx(tidy(R.resume), { template: R.template || "jake" }), fileBase() + "_Resume.docx");
+  for (const r of document.querySelectorAll('#resOut input[name="tpl"]')) r.onchange = () => { R.template = r.value; save(false); remember(); $("texOut").textContent = tex(); makePdf(R); };
+  wireCover(R); spellInto("resSpell", R.resume, "result");
   $("dlPdf").onclick = () => { if (pdfBlob) saveBlob(pdfBlob, fileBase() + "_Resume.pdf"); };
   $("dlTex").onclick = () => saveBlob(new Blob([tex()], { type: "application/x-tex" }), fileBase() + "_Resume.tex");
   $("dlZip").onclick = () => saveBlob(zipFiles([{ name: "main.tex", text: tex() }]), fileBase() + "_Resume_Overleaf.zip");
@@ -940,6 +1008,81 @@ function renderResult() {
   showSheet(R.resume, "Tailored resume");
   makePdf(R);
 }
+
+// ----- Cover letter: written from the record and the posting only, checked like the resume, editable. -----
+const longDate = () => new Date().toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" });
+const recordText = () => [S.text, S.resume, S.verified, S.bank, S.facts, S.result && S.result.resume, S.result && S.result.yes];
+function coverHTML(R) {
+  const c = R.cover;
+  if (!c) return '<h3 id="coverH" tabindex="-1">Cover letter</h3><p class="dim small">A one-page letter for this job, written only from your record and the posting, then checked the same way as your resume.</p>' +
+    '<label class="f" for="coverTo">Address it to (optional)</label><input type="text" id="coverTo" maxlength="120" placeholder="e.g. Jordan Lee, if the posting names the hiring manager">' +
+    '<div class="row"><button class="btn" id="coverBtn" type="button">Write a cover letter</button></div>';
+  return '<h3 id="coverH" tabindex="-1">Cover letter</h3><div class="cover"><label class="f" for="cvGreet">Greeting</label><input type="text" id="cvGreet" value="' + h(c.greeting) + '">' +
+    c.paragraphs.map((p, i) => '<label class="f" for="cvP' + i + '">Paragraph ' + (i + 1) + '</label><textarea id="cvP' + i + '" data-cvp="' + i + '" rows="5">' + h(p) + "</textarea>").join("") +
+    '<label class="f" for="cvClose">Sign-off</label><input type="text" id="cvClose" value="' + h(c.closing) + '"></div>' +
+    '<div id="cvChecks">' + findingsHTML(letterFindings(c), "Checks on the letter") + '</div><div id="cvSpell"></div>' +
+    '<div class="row"><button class="btn btn-solid" id="cvPdf" type="button">Download letter PDF</button><button class="btn" id="cvDocx" type="button">Download Word</button><button class="btn" id="cvTex" type="button">Download .tex</button><button class="btn" id="cvCopy" type="button">Copy text</button><span class="dim small" id="cvMsg"></span></div>' +
+    '<p><button class="linkish" id="coverBtn" type="button">Write it again</button></p>';
+}
+const letterFindings = c => checkLetter(c, { record: recordText(), posting: S.job });
+const letterText = c => [c.greeting, "", ...c.paragraphs.flatMap(p => [p, ""]), c.closing, S.result.resume.name].join("\n");
+function wireCover(R) {
+  $("coverBtn").onclick = async () => {
+    const g = S.gap || {}, to = ($("coverTo") && $("coverTo").value.trim()) || (R.cover && R.cover.to) || "";
+    $("coverBtn").disabled = true;
+    const t = await callClaude("cover", { resume: S.resume, bank: S.bank, verified: S.verified, facts: S.facts, tailored: R.resume, job: S.job, role: g.role || "", company: g.company || "", to }, { stopBtn: $("stop4"), statusEl: $("s4"), label: "Writing your cover letter..." });
+    if ($("coverBtn")) $("coverBtn").disabled = false;
+    if (t === null) return;
+    const paras = t && Array.isArray(t.paragraphs) ? t.paragraphs.map(x => String(x || "").trim()).filter(Boolean).slice(0, 6) : [];
+    if (!paras.length) { $("s4").className = "status err"; $("s4").textContent = ERR.invalid_json; return; }
+    R.cover = { greeting: String(t.greeting || "Dear Hiring Manager,").slice(0, 160), paragraphs: paras, closing: String(t.closing || "Sincerely,").slice(0, 60), to };
+    remember(); renderResult();
+    $("s4").className = "status"; $("s4").textContent = "Your cover letter is ready. Read every line before you send it."; $("coverH").focus();
+  };
+  if (!R.cover) return;
+  const c = R.cover; let recheck = null;
+  const edited = () => { save(false); clearTimeout(recheck); recheck = setTimeout(() => { remember(); $("cvChecks").innerHTML = findingsHTML(letterFindings(c), "Checks on the letter"); spellLetter(c); }, 700); };
+  $("cvGreet").oninput = e => { c.greeting = e.target.value; edited(); };
+  $("cvClose").oninput = e => { c.closing = e.target.value; edited(); };
+  for (const ta of document.querySelectorAll("[data-cvp]")) ta.oninput = e => { c.paragraphs[+e.target.dataset.cvp] = e.target.value; edited(); };
+  const tpl = () => R.template || "jake";
+  $("cvTex").onclick = () => saveBlob(new Blob([buildLetterTex(c, R.resume, { template: tpl(), date: longDate() })], { type: "application/x-tex" }), fileBase() + "_Cover_Letter.tex");
+  $("cvDocx").onclick = () => saveBlob(letterDocx(c, R.resume, { template: tpl(), date: longDate() }), fileBase() + "_Cover_Letter.docx");
+  $("cvCopy").onclick = async () => { try { await navigator.clipboard.writeText(letterText(c)); $("cvMsg").textContent = "Copied."; } catch { $("cvMsg").textContent = "Couldn't copy. Use Download Word."; } };
+  $("cvPdf").onclick = async () => {
+    const b = $("cvPdf"); b.disabled = true; $("cvMsg").textContent = "Making the PDF...";
+    try { const blob = await compilePdf(R.resume, { template: tpl(), letter: c, date: longDate() }); await showPdf(blob, "Cover letter (PDF)"); saveBlob(blob, fileBase() + "_Cover_Letter.pdf"); $("cvMsg").textContent = "PDF downloaded."; }
+    catch { $("cvMsg").textContent = "Couldn't make the PDF right now. Download Word or .tex instead."; }
+    finally { b.disabled = false; }
+  };
+  spellLetter(c);
+}
+async function spellLetter(c) {
+  const box = $("cvSpell"); if (!box) return;
+  try { const f = await spellCheckText(letterWords(c), "Cover letter", { ignore: S.spellIgnore, extra: spellExtra() }); if ($("cvSpell") === box) box.innerHTML = findingsHTML(f.map(x => ({ ...x, fix: "" })), "Spelling in the letter"); } catch {}
+}
+
+// ----- Spelling: suggestions with one-press fixes, and words the person tells it to ignore. -----
+const spellExtra = () => [...S.verified.map(v => v.skill), ...S.bank.map(b => [b.heading, b.subheading, b.tools].join(" "))];
+let spellRun = 0;
+async function spellInto(boxId, resume, where) {
+  const run = ++spellRun, box = $(boxId); if (!box || !resume) { if (box) box.innerHTML = ""; return; }
+  try {
+    const f = await spellCheck(resume, { ignore: S.spellIgnore, extra: spellExtra() });
+    if (run !== spellRun || $(boxId) !== box) return;
+    box.innerHTML = findingsHTML(f, "Spelling");
+    box.dataset.where = where;
+  } catch { box.innerHTML = ""; }
+}
+document.addEventListener("click", e => {
+  const fix = e.target.closest("[data-spellfix]"), ign = e.target.closest("[data-spellignore]");
+  if (!fix && !ign) return;
+  const box = e.target.closest("[data-where]"), where = box && box.dataset.where;
+  if (ign) { S.spellIgnore = [...new Set([...(S.spellIgnore || []), ign.dataset.spellignore.toLowerCase()])]; save(false); }
+  if (fix && where === "base") { replaceWord(S.resume, fix.dataset.spellfix, fix.dataset.to); noteBase("spelling fix"); save(true); showSheet(S.resume, "Your resume"); remountBaseEditor(); }
+  if (fix && where === "result" && S.result) { replaceWord(S.result.resume, fix.dataset.spellfix, fix.dataset.to); S.result.findings = checkTailored(S.resume, S.result.resume, { verified: S.verified, yes: S.result.yes, posting: S.job, sourceText: S.text, bank: S.bank, facts: S.facts }); remember(); renderResult(); return; }
+  if (where === "base") renderReadChecks(); else if (where === "result") spellInto("resSpell", S.result.resume, "result"); else if (S.result && S.result.cover) spellLetter(S.result.cover);
+});
 
 // ----- "Could make this stronger": ideas only. Nothing here reaches the resume unless the person says it's true. -----
 function suggestionsHTML(R) {
@@ -1007,6 +1150,48 @@ function openCompare(R) {
 $("cmpClose").addEventListener("click", () => $("cmp").close());
 for (const b of document.querySelectorAll("#cmp [data-side]")) b.addEventListener("click", () => { $("cmp").dataset.show = b.dataset.side; for (const x of document.querySelectorAll("#cmp [data-side]")) x.setAttribute("aria-pressed", String(x === b)); });
 
+/* ================= bot check (Cloudflare Turnstile) ================= */
+// Only when the server has it switched on. Most people never see it; a few get one click.
+let tsLoading = null;
+function loadTurnstile() {
+  if (window.turnstile) return Promise.resolve();
+  if (!tsLoading) tsLoading = new Promise((ok, bad) => { const sc = document.createElement("script"); sc.src = "https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit"; sc.async = true; sc.onload = ok; sc.onerror = () => { tsLoading = null; bad(new Error("bot")); }; document.head.appendChild(sc); });
+  return tsLoading;
+}
+async function botToken(box) {
+  if (!config.turnstileSiteKey) return "";
+  if (!box) throw { code: "bot_check" };
+  try { await loadTurnstile(); } catch { throw { code: "bot_check" }; }
+  return new Promise((resolve, reject) => {
+    box.innerHTML = ""; const el = document.createElement("div"); box.appendChild(el);
+    const timer = setTimeout(() => reject({ code: "bot_check" }), 90000);
+    window.turnstile.render(el, { sitekey: config.turnstileSiteKey, appearance: "interaction-only", theme: document.documentElement.dataset.theme === "dark" ? "dark" : "light",
+      callback: t => { clearTimeout(timer); resolve(t); }, "error-callback": () => { clearTimeout(timer); reject({ code: "bot_check" }); } });
+  });
+}
+
+/* ================= report a problem ================= */
+// Goes to the server, which stores it for the admin page and emails the developer. The address isn't in this page.
+$("reportOpen").addEventListener("click", () => { $("repOut").textContent = ""; $("reportDlg").showModal(); $("repText").focus(); });
+$("reportClose").addEventListener("click", () => $("reportDlg").close());
+$("reportForm").addEventListener("submit", async e => {
+  e.preventDefault();
+  const out = $("repOut"), say = (t, bad) => { out.className = "status" + (bad ? " err" : ""); out.textContent = t; };
+  const message = $("repText").value.trim(), replyTo = $("repEmail").value.trim();
+  if (message.length < 10) { say("Say a little more about what happened (at least a sentence).", true); $("repText").focus(); return; }
+  if (replyTo && !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(replyTo)) { say("Check the email address, or leave it empty.", true); $("repEmail").focus(); return; }
+  const details = $("repDetails").checked ? ["Step " + S.step, "theme " + (document.documentElement.dataset.theme || "light"), "last error " + (lastError || "none"), navigator.userAgent.slice(0, 160)].join("; ") : "";
+  $("repSend").disabled = true; say("Sending...");
+  try {
+    const turnstile = await botToken($("repBot"));
+    await api("/api/report", { method: "POST", body: { message, details, replyTo, turnstile } });
+    $("repText").value = ""; $("repEmail").value = ""; $("repBot").innerHTML = "";
+    say("Thanks. Your report was sent.");
+  } catch (er) {
+    say(er.code === "report_limit" ? "Too many reports today. Try again tomorrow." : er.code === "bot_check" ? ERR.bot_check : er.code === "offline" ? ERR.offline : "The report couldn't be sent. Try again in a minute.", true);
+  } finally { $("repSend").disabled = false; }
+});
+
 /* ================= chrome ================= */
 function setMsg(text, err) { $("sbMsg").textContent = text; $("sbMsg").classList.toggle("is-err", !!err); }
 // "Clear my saved data": this browser's copy, and the account's copy too when signed in. The account stays.
@@ -1014,7 +1199,7 @@ async function clearSaved() {
   let serverOk = true;
   if (me) { clearTimeout(pushTimer); try { await api("/api/me/data", { method: "DELETE" }); } catch { serverOk = false; } }
   try { localStorage.removeItem(KEY); } catch {}
-  S = blank(); $("paste").value = ""; $("major").value = ""; $("job").value = ""; $("fixBox").hidden = true; $("fileName").textContent = "The text is read in your browser.";
+  S = blank(); baseShadow = "null"; $("paste").value = ""; $("major").value = ""; $("job").value = ""; $("fixBox").hidden = true; $("fileName").textContent = "The text is read in your browser.";
   for (const k of ["s0", "s1", "s2", "s3", "s4"]) $(k).textContent = "";
   go(1);
   setMsg(!serverOk ? "Cleared this browser, but your account's copy couldn't be reached. Try again." : me ? "Cleared. Your resumes and record were deleted from this browser and your account." : "Cleared. Your resumes and record were deleted from this browser.", !serverOk);
@@ -1039,7 +1224,7 @@ new MutationObserver(muts => {
   if (el && el.textContent) setMsg(el.textContent, el.classList.contains("err"));
 }).observe($("work"), { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ["class"] });
 document.addEventListener("keydown", e => {
-  if (e.metaKey || e.ctrlKey || e.altKey || $("acct").open || $("cmp").open || /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName) || e.target.isContentEditable) return;
+  if (e.metaKey || e.ctrlKey || e.altKey || $("acct").open || $("cmp").open || $("reportDlg").open || /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName) || e.target.isContentEditable) return;
   if (/^[1-4]$/.test(e.key) && canGo(+e.key)) { go(+e.key); $("p" + e.key).querySelector("h2").scrollIntoView({ block: "nearest" }); }
   if (e.key === "h" || e.key === "H" || e.key === "0") { go(0); $("p0").querySelector("h2").scrollIntoView({ block: "nearest" }); }
 });

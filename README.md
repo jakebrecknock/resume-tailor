@@ -39,7 +39,27 @@ browser (docs/) ──▶ Worker ──▶ Anthropic API         (answers stream
 
 **Editing by hand:** on step 1 (your base resume) and step 4 (a tailored one), "Edit by hand" opens an editor for every bullet, entry and skill, with move, remove and add. The preview updates as you type. In the tailored editor, names, titles and dates are locked; "Update PDF and checks" recompiles and reruns the mistake checks on your edits.
 
-**Admin page** (`docs/admin.html`, linked in the account panel for emails in `ADMIN_EMAILS`): totals, the last 14 days of anonymous event counts, and a people list (with how many resumes each person has saved) where you can switch someone between free and unlimited or delete an account.
+**At the end (step 4):**
+- **Layouts.** Jake's Resume is the default; Clean Sans (Jake's layout in Helvetica), Charter (Jake's layout in Charter) and ModernCV Banking (moderncv by Xavier Danaux, LaTeX Project Public License) can be previewed by picking them, and every download uses the pick. All are one column with real text, for applicant tracking systems.
+- **Downloads:** PDF, Word (.docx, built in the browser by `docs/docx.js`), .tex, an Overleaf .zip, or copy the .tex.
+- **Cover letter:** "Write a cover letter" (optionally addressed to a name) writes a one-page letter from the record, the tailored resume and the posting, under the same never-invent rules. It's checked like the resume (tools or numbers not in the record or posting are flagged), spell-checked, editable, and downloads as PDF, Word or .tex in the chosen layout. It's saved with the resume.
+- **Match summary:** a plain count such as "Matches 6 of 8 required and 2 of 3 preferred qualifications", from the gap report, the person's answers and the record. Shown on the gap report, the result and Home.
+
+**Application tracker (Home):** each saved resume has a status (Not applied yet, Applied, Interviewing, Offer, Not moving forward, Withdrew), the date applied (filled in when it's first marked) and a note. Home counts them, filters by status, and searches notes too. Synced to the account.
+
+**Undo (base resume):** Undo and Redo on step 1 and Home cover every change to the base resume: hand edits (a burst of typing is one step), date order, skill groups, spelling fixes, Claude's corrections, reading a new resume and starting from scratch. The button names what it will undo. The last 25 steps are kept in the browser.
+
+**Spelling:** `docs/spell.js` checks bullets and titles with an English dictionary (Hunspell en_US through nspell, both under `docs/vendor/` with their licenses), loaded only when needed. It skips names, tools, acronyms and anything in the person's own skills and tools; each finding offers one-press fixes and "Ignore". The cover letter is checked too.
+
+**Report a problem** (footer): a short form that goes to the Worker (`/api/report`), which stores it for the admin page and emails it to `ALERT_EMAIL`. The developer's address never reaches the page. Rate-limited per person and to `REPORT_DAILY_LIMIT` a day, and it never uses the email allowance that sign-in codes need.
+
+**Bot check:** Cloudflare Turnstile (free) on email sign-in codes and problem reports, verified by the Worker. It stays off until `TURNSTILE_SITE_KEY` and `TURNSTILE_SECRET` are set, and most people never see it.
+
+**Developer alerts (never to users):** an email to `ALERT_EMAIL` right away if Claude's credit runs out or the API key is rejected, and from the daily check when yesterday's errors reached `ALERT_MIN_ERRORS` and three times the week before. At most one of each kind a day. Visitors only ever see "Claude isn't available right now. Try again later."
+
+**Hostile job postings:** everything pasted is fenced in tags that the text itself can't close (`fence()` in `prompts.js`), Claude is told to treat it as data only, and the code checks still remove anything invented whatever the posting says. Tested with a posting that tries to give orders.
+
+**Admin page** (`docs/admin.html`, linked in the account panel for emails in `ADMIN_EMAILS`): totals, the last 14 days of anonymous event counts, problem reports (mark each done), and a people list (with how many resumes each person has saved) where you can switch someone between free and unlimited or delete an account.
 
 **Anonymous counts:** the Worker counts events per day (successful steps, PDFs, and failures such as compile errors, Claude errors, limits hit, sign-in failures) with no user, IP or content. The page reports only the type of failure it hit in the browser. They show on the admin page and are deleted after about 13 months.
 
@@ -82,8 +102,22 @@ npx wrangler secret put GITHUB_CLIENT_ID      # optional
 npx wrangler secret put GITHUB_CLIENT_SECRET  # optional
 ```
 
-### 4. Claude (later)
-Create a key at console.anthropic.com, **set a monthly spend limit there**, then `npx wrangler secret put ANTHROPIC_API_KEY`. Until then the page says Claude isn't connected yet; sign-in and everything else still works.
+### 4. Claude
+Create a key at console.anthropic.com, then `npx wrangler secret put ANTHROPIC_API_KEY`. With auto-reload off, the prepaid balance is the spending limit; when it runs out you get an alert email (step 5).
+
+### 5. Alerts, problem reports and the bot check (free)
+- `npx wrangler secret put ALERT_EMAIL`: your address for alerts and problem reports. It's a secret, so it's never in the code or the page.
+- Cloudflare dashboard, Turnstile, Add widget: hostname `jakebrecknock.com` (and `localhost` for testing), Managed mode. Then `npx wrangler secret put TURNSTILE_SITE_KEY` and `npx wrangler secret put TURNSTILE_SECRET` with the two keys it shows.
+- `npx wrangler d1 migrations apply resume-tailor --remote` adds the problem-reports table.
+
+### 6. Email that lands in the inbox (free)
+Resend already uses SPF and DKIM records. Add one more TXT record at your DNS host: name `_dmarc`, value `v=DMARC1; p=none;`. It costs nothing; it tells mail services your domain has a policy, which helps sign-in codes avoid spam.
+
+### 7. Backups
+D1 keeps point-in-time history automatically (Time Travel). To see where you can restore to: `npx wrangler d1 time-travel info resume-tailor`. To restore to a moment: `npx wrangler d1 time-travel restore resume-tailor --timestamp=2026-12-09T12:00:00Z` (it overwrites the database, and prints a bookmark you can use to undo the restore).
+
+### 8. Your own address for the Worker (optional, free)
+To serve the Worker at `api.jakebrecknock.com` instead of `*.workers.dev` (which some school networks block), jakebrecknock.com's DNS has to be managed by Cloudflare (free plan): add the site in Cloudflare, check every record came across (GitHub Pages, Resend, email), switch the nameservers at Squarespace, then add the Custom Domain under the Worker's Settings. Afterwards, update the OAuth callback URLs and the `API_BASE` in `docs/config.js`.
 
 ## Settings (`worker/wrangler.toml`)
 | Setting | Default | What it does |
@@ -94,22 +128,26 @@ Create a key at console.anthropic.com, **set a monthly spend limit there**, then
 | `DAILY_CALL_LIMIT` | `60` | All Claude calls per user per 24 hours |
 | `ADMIN_EMAILS` | your email | These sign-ins get the unlimited plan and the admin page |
 | `EMAIL_FROM` | `Resume Tailor <sign-in@jakebrecknock.com>` | Sender of sign-in codes; its domain must be verified in Resend |
-| `EMAIL_DAILY_LIMIT` | `95` | Most code emails per day (Resend's free plan allows 100) |
+| `EMAIL_DAILY_LIMIT` | `95` | Most emails per day (Resend's free plan allows 100); alerts and reports stop 25 short so sign-in codes always get through |
+| `SITE_URL` | the site | Link in alert emails |
+| `REPORT_DAILY_LIMIT` | `30` | Problem reports per day, all users |
+| `ALERT_MIN_ERRORS` | `10` | The daily check emails you only from this many errors a day (and 3x the week before) |
+| Secrets | | `ANTHROPIC_API_KEY`, `RESEND_API_KEY`, `ALERT_EMAIL`, `TURNSTILE_SITE_KEY`, `TURNSTILE_SECRET`, OAuth client secrets |
 | `[[ratelimits]]` | 10/min | Per user (or IP) on Claude, PDF, sign-in exchange and email codes |
 
 ## GitHub Actions
-- `Tests` runs the unit tests on every push.
+- `Tests` runs the unit tests and then the whole end-to-end suite (a real browser against a local Worker and stand-ins for every outside service) on every push and pull request. The workflow file is `tests/ci/tests.yml`, copied to `.github/workflows/tests.yml`.
 - `Deploy Worker` applies database migrations and deploys the Worker on pushes to `main` that change it. It waits until you add repository secrets `CLOUDFLARE_API_TOKEN` (Cloudflare: My Profile > API Tokens, "Edit Cloudflare Workers" template plus D1 Edit) and `CLOUDFLARE_ACCOUNT_ID`. After that you never need to run `wrangler deploy` yourself.
 - The site itself still publishes through Pages: Deploy from a branch, `main`, `/docs` (`docs/.nojekyll` skips Jekyll so it builds faster).
 
 ## Tests
 ```sh
-node --test tests/unit.test.mjs     # LaTeX, parser, rules, checks, gap double-check, compare, prompt rules, date reading and order, skill groups, base and style checks, from-scratch tidying, account names (needs pdflatex for one test)
+node --test tests/unit.test.mjs     # LaTeX layouts and letters, Word files, parser, rules, checks, gap double-check, compare, prompt rules and fencing, dates and order, skill groups, base, style and letter checks, spelling, match counts, alerts, reports, legal pages, link preview, account names (needs pdflatex for the compile tests)
 bash tests/e2e/run.sh               # end to end, from a clean local database (Playwright + Chromium)
 ```
-`run.sh` starts fake Claude, TeXLive.net, Google sign-in and Resend (`tests/e2e/mocks.mjs`), the page and the Worker, then runs:
-- `e2e.py` (102 checks): signs in by Google and by email code; reads a resume; builds a record (skills with or without where); runs a gap report and moves anything Claude wrongly called missing; tailors (and puts back an entry Claude moved out of date order without a reason); compares original and tailored side by side; confirms a suggestion and works it in; checks Home leads with the base resume; files resumes by job and company and renames one; uses Home to add skills, experience and details, reopen and download past resumes, and delete one on a second device; clears saved data from the browser and the account; makes an email account give a name and refuses bad ones; trims; checks usage limits; exports data; signs in on a second device; deletes the account; and uses the admin page.
-- `nav.py` (96 checks): 'Resume Tailor' and H go home; every control has a readable name; locked steps stay locked; Next buttons, the step rail, number keys and the browser's Back and Forward agree; shortcuts don't fire while typing or in dialogs; dialogs close with Escape and return focus; downloads and copy work; clearing asks twice and removes saved resumes; Home's search finds saved resumes by job or company; step 1 puts Experience in date order in one press; Group my skills drops invented skills, asks about unclear ones and saves the person's group names; Start from scratch builds a resume by hand and drops the blank parts; every step, Home and the result pass axe-core's WCAG 2.1 AA rules in light and dark colors; on a phone nothing scrolls sideways, buttons are big enough to tap and Compare switches between versions.
+`run.sh` starts fake Claude, TeXLive.net, Google sign-in, Resend and Turnstile (`tests/e2e/mocks.mjs`), the page and the Worker, then runs:
+- `e2e.py` (129 checks): also undo and redo; the match count; picking a layout and downloading in it; Word downloads; writing, checking, editing and downloading a cover letter; tracking an application; the bot check on sign-in and reports; reporting a problem and the developer's email; Claude's credit running out (a plain message for the person, an alert for the developer); the admin's problem-report list. Plus the original run: signs in by Google and by email code; reads a resume; builds a record (skills with or without where); runs a gap report and moves anything Claude wrongly called missing; tailors (and puts back an entry Claude moved out of date order without a reason); compares original and tailored side by side; confirms a suggestion and works it in; checks Home leads with the base resume; files resumes by job and company and renames one; uses Home to add skills, experience and details, reopen and download past resumes, and delete one on a second device; clears saved data from the browser and the account; makes an email account give a name and refuses bad ones; trims; checks usage limits; exports data; signs in on a second device; deletes the account; and uses the admin page.
+- `nav.py` (109 checks): also undo for date order; a hostile posting staying fenced; spelling fixes and ignores; status counts and filters on Home; the report dialog's accessibility. Plus: 'Resume Tailor' and H go home; every control has a readable name; locked steps stay locked; Next buttons, the step rail, number keys and the browser's Back and Forward agree; shortcuts don't fire while typing or in dialogs; dialogs close with Escape and return focus; downloads and copy work; clearing asks twice and removes saved resumes; Home's search finds saved resumes by job or company; step 1 puts Experience in date order in one press; Group my skills drops invented skills, asks about unclear ones and saves the person's group names; Start from scratch builds a resume by hand and drops the blank parts; every step, Home and the result pass axe-core's WCAG 2.1 AA rules in light and dark colors; on a phone nothing scrolls sideways, buttons are big enough to tap and Compare switches between versions.
 
 `tests/unit.test.mjs` also checks that Claude's instructions still carry every rule from the original resume-tailor skill (never invent, gap report lists, bullet formula, one page, list cuts). It uses a made-up sample resume, not real data.
 
@@ -119,7 +157,9 @@ bash tests/e2e/run.sh               # end to end, from a clean local database (P
 - `OAUTH_TEST_BASE` is for local tests only; never set it in production.
 
 ## Ideas for later
+- **Try it without signing in** (a demo with a sample resume): worth it once anything sits behind a paywall.
+- **Delete inactive accounts** after a long time without sign-in: not needed at the current size.
 - **Personal websites from the record** (removed for now to keep the tool focused). A full version with five themes, hosted pages that updated with the record, and a $5/year subscription was built and tested; it's in the git history up to commit `5a5443b` (`docs/site.js`, `worker/src/sites.js`) if it's ever worth bringing back. Migration `0005_drop_websites.sql` removed its table.
 
 ## Credits
-Resume LaTeX template by Jake Gutierrez (MIT License). PDFs compiled by TeXLive.net.
+Resume LaTeX template by Jake Gutierrez (MIT License). ModernCV by Xavier Danaux (LaTeX Project Public License 1.3c). Spelling: nspell (MIT) and the Hunspell en_US dictionary from wooorm/dictionaries (MIT and BSD). PDFs compiled by TeXLive.net.

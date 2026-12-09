@@ -6,10 +6,23 @@
   <title>Resume Tailor: the strongest true resume for each job</title>
   <meta name="description" content="Build a record of what you've actually done, paste a job posting, and get an honest gap report plus the strongest true one-page resume for that job, as a PDF.">
   <meta name="theme-color" content="#ffffff">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Resume Tailor">
+  <meta property="og:title" content="Resume Tailor: the strongest true resume for each job">
+  <meta property="og:description" content="Paste a job posting and get an honest gap report and a one-page resume built only from what you've actually done.">
+  <meta property="og:url" content="https://jakebrecknock.com/resume-tailor/">
+  <meta property="og:image" content="https://jakebrecknock.com/resume-tailor/og.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="Resume Tailor: a job posting's requirements matched against a resume, with each match checked">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Resume Tailor">
+  <meta name="twitter:description" content="An honest gap report and the strongest true one-page resume for each job.">
+  <meta name="twitter:image" content="https://jakebrecknock.com/resume-tailor/og.png">
   <link rel="preload" href="fonts/atkinson-hyperlegible-next-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="fonts/schibsted-grotesk-latin-800-normal.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 32 32%27%3E%3Crect width=%2732%27 height=%2732%27 rx=%277%27 fill=%27%232340A8%27/%3E%3Cpath d=%27M9 7h10l4 4v14H9z%27 fill=%27%23fff%27/%3E%3Cpath d=%27M12 15h8M12 19h6%27 stroke=%27%232340A8%27 stroke-width=%271.8%27/%3E%3C/svg%3E">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://cdnjs.cloudflare.com; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob:; connect-src 'self' https://*.workers.dev https://*.jakebrecknock.com http://127.0.0.1:8787 http://localhost:8787; frame-src 'self' blob:; worker-src 'self' blob:; base-uri 'self'; form-action 'self'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://cdnjs.cloudflare.com https://challenges.cloudflare.com; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob:; connect-src 'self' https://*.workers.dev https://*.jakebrecknock.com http://127.0.0.1:8787 http://localhost:8787; frame-src 'self' blob: https://challenges.cloudflare.com; worker-src 'self' blob:; base-uri 'self'; form-action 'self'">
   <link rel="stylesheet" href="styles.css">
   <script src="theme.js"></script>
 </head>
@@ -42,6 +55,7 @@
 
           <section class="hsec" aria-labelledby="hResTitle">
             <h3 id="hResTitle">Resumes you've tailored</h3>
+            <div class="row" id="pastStatusRow" hidden><label for="pastStatus">Show</label><select id="pastStatus"></select><span class="dim small" id="pastCounts"></span></div>
             <div class="row add" id="pastFilterRow" hidden><label class="sr" for="pastFilter">Find a resume by job or company</label><input type="search" id="pastFilter" placeholder="Find by job or company" autocomplete="off"></div>
             <div id="pastList"></div>
           </section>
@@ -104,11 +118,13 @@
           <p class="status" id="s1" role="status"></p>
           <div id="readChecks"></div>
           <div id="baseNotes"></div>
+          <div id="baseSpell"></div>
           <div class="grp-box" id="grp1" hidden></div>
           <div id="fixBox" hidden>
             <label class="f" for="fix">Anything wrong in the preview?</label>
             <textarea id="fix" rows="3" placeholder="e.g. My title at the bookstore job was Shift Lead, not Cashier"></textarea>
             <div class="row"><button class="btn" id="fixBtn" type="button">Fix it</button><button class="btn" id="editBase" type="button" aria-expanded="false" aria-controls="baseEditor">Edit by hand</button><button class="btn" id="basePdf" type="button">Download as PDF</button><button class="btn btn-solid" id="to2" type="button">Looks right, next</button></div>
+            <div class="row undo-row"><button class="btn" id="undo1" type="button" data-undo="-1" disabled>Undo</button><button class="btn" id="redo1" type="button" data-undo="1" disabled>Redo</button></div>
             <div class="editor" id="baseEditor" hidden></div>
           </div>
         </section>
@@ -174,7 +190,7 @@
   </div>
   <footer class="foot">
     <p>Job postings are never stored on this site's server. If you sign in, your record and the resumes you make are remembered so the tool can build on them; you can turn that off or clear it at any time. Claude's maker, Anthropic, deletes what it receives within 30 days.</p>
-    <p class="foot-links"><a href="privacy.html">Privacy</a><a href="terms.html">Terms</a><button class="linkish" id="clearAll" type="button">Clear my saved data</button><span class="keys">Keys <kbd>1</kbd>–<kbd>4</kbd> switch steps, <kbd>H</kbd> goes home.</span></p>
+    <p class="foot-links"><a href="privacy.html">Privacy</a><a href="terms.html">Terms</a><button class="linkish" id="reportOpen" type="button" aria-haspopup="dialog">Report a problem</button><button class="linkish" id="clearAll" type="button">Clear my saved data</button><span class="keys">Keys <kbd>1</kbd>–<kbd>4</kbd> switch steps, <kbd>H</kbd> goes home.</span></p>
     <p class="credit">Made by <a href="https://jakebrecknock.com/">Jake Brecknock</a>. Resume layout from Jake Gutierrez's LaTeX template.</p>
   </footer>
 
@@ -188,6 +204,20 @@
       <section class="cmp-col" data-col="left" aria-label="Original resume"><p class="cmp-label">Original</p><div class="sheet cmp-sheet" id="cmpLeft" tabindex="0"></div></section>
       <section class="cmp-col" data-col="right" aria-label="Tailored resume"><p class="cmp-label">Tailored</p><div class="sheet cmp-sheet" id="cmpRight" tabindex="0"></div></section>
     </div>
+  </dialog>
+  <dialog id="reportDlg" aria-labelledby="reportTitle">
+    <div class="sec-head"><h2 id="reportTitle">Report a problem</h2><button class="btn" id="reportClose" type="button">Close</button></div>
+    <form id="reportForm" novalidate>
+      <p class="dim small">Your report goes straight to the person who runs this site.</p>
+      <label class="f" for="repText">What happened?</label>
+      <textarea id="repText" rows="5" maxlength="4000" placeholder="What you were doing, what you expected, and what happened instead"></textarea>
+      <label class="toggle"><input type="checkbox" id="repDetails" checked><span><b>Include technical details</b><br><span class="dim small">The step you were on, your browser and the last error message. Never your resume or a job posting.</span></span></label>
+      <label class="f" for="repEmail">Your email, if you'd like a reply (optional)</label>
+      <input type="email" id="repEmail" autocomplete="email" maxlength="200" placeholder="name@example.com">
+      <div class="bot" id="repBot"></div>
+      <div class="row"><button class="btn btn-solid" type="submit" id="repSend">Send report</button></div>
+      <p class="status" id="repOut" role="status" aria-live="polite"></p>
+    </form>
   </dialog>
   <dialog id="acct" aria-labelledby="acctTitle">
     <div class="sec-head"><h2 id="acctTitle">Account</h2><button class="btn" id="acctClose" type="button">Close</button></div>

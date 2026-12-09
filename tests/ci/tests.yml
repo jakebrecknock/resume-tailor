@@ -1,0 +1,43 @@
+# Runs every test on every push and pull request: the unit tests, then the whole end-to-end suite
+# (a real browser against a local copy of the Worker, with stand-ins for Claude, TeXLive.net,
+# Google sign-in, Resend and Turnstile). Nothing here needs secrets or costs money.
+name: Tests
+on:
+  push:
+  pull_request:
+jobs:
+  unit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: LaTeX for the compile tests
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends texlive-latex-base texlive-latex-recommended texlive-latex-extra texlive-fonts-recommended lmodern poppler-utils
+      - name: Unit tests (LaTeX layouts, Word files, checks, rules, spelling, prompts, alerts, reports, legal pages)
+        run: node --test tests/unit.test.mjs
+  end-to-end:
+    needs: unit
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      WRANGLER_SEND_METRICS: "false"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: LaTeX, PDF tools and a browser
+        run: |
+          sudo apt-get update && sudo apt-get install -y --no-install-recommends texlive-latex-base texlive-latex-recommended texlive-latex-extra texlive-fonts-recommended lmodern poppler-utils
+          pip install playwright
+          python -m playwright install --with-deps chromium
+      - name: Worker dependencies
+        working-directory: worker
+        run: npm ci
+      - name: End-to-end and navigation tests
+        run: bash tests/e2e/run.sh

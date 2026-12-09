@@ -17,7 +17,7 @@
   </header>
   <main class="doc">
     <h1 class="doc-title">Privacy Policy</h1>
-    <p class="dim">Effective December 8, 2026</p>
+    <p class="dim">Effective December 9, 2026</p>
 
     <p>Resume Tailor is a free tool run by Jake Brecknock, a college student. It reads your resume, compares it with a job posting, and helps you make a truthful, tailored version. This page explains exactly what happens to your information. Questions: <a href="mailto:jakebrecknock@icloud.com">jakebrecknock@icloud.com</a>.</p>
 
@@ -27,6 +27,7 @@
       <li>To do the work, they're sent to Anthropic (the company that makes Claude) and, for the PDF, to TeXLive.net.</li>
       <li>If you sign in, we keep your name, email and how many times you've used the tool.</li>
       <li>Signed-in accounts remember your profile (your resume, verified skills, added experience and confirmed details) and the resumes you make, so you don't have to start over. You can turn that off, download your data, or delete your account at any time.</li>
+      <li>If you use "Report a problem", we keep what you write so the problem can be fixed.</li>
       <li>No ads, no analytics, no tracking, and nothing is ever sold.</li>
     </ul>
 
@@ -39,13 +40,15 @@
       <dt>Your profile (signed-in users)</dt>
       <dd>While "Remember my profile" is on (it's on when you sign in, and you can turn it off), we store your resume as structured text, the skills you've verified and where you used them, experience you've added, and details you've confirmed, such as numbers or results. This is what lets the tool build the strongest true resume each time and work across devices. Turning the setting off deletes the stored profile right away.</dd>
       <dt>Resumes you make (signed-in users)</dt>
-      <dd>While "Remember my profile" is on, each tailored resume you make is saved to your account so you can open it again from Home on any device: the resume itself, the job title and company, the gap report's lists, what changed and the suggestions. The job posting itself is not saved. We keep your 30 most recent. You can delete any of them from Home; turning the setting off or deleting your account deletes them all.</dd>
+      <dd>While "Remember my profile" is on, each tailored resume you make is saved to your account so you can open it again from Home on any device: the resume itself, the job title and company, the gap report's lists, what changed and the suggestions. It also keeps what you add on Home to track each application (where it stands, the date you applied and your note) and any cover letter you write for it. The job posting itself is not saved. We keep your 30 most recent. You can delete any of them from Home; turning the setting off or deleting your account deletes them all.</dd>
+      <dt>Problem reports</dt>
+      <dd>If you use "Report a problem", we keep what you write, the technical details you choose to include (which step you were on, your browser, and the last error message, never your resume or a job posting), the email address you give for a reply if you give one, and your account if you're signed in. Each report is emailed to the person who runs the site so it can be fixed. Reports are deleted with your account.</dd>
       <dt>Anonymous counts</dt>
       <dd>To notice when something breaks, we count events per day, such as "a PDF failed to compile" or "a resume was tailored". These counts hold no names, accounts, IP addresses or content. If something fails in your browser, it sends only the type of failure.</dd>
       <dt>What we don't store</dt>
       <dd>Your uploaded PDF file, the job postings you paste and generated PDFs pass through the server and aren't saved. If you're signed out, or "Remember my profile" is off, gap reports and tailored resumes aren't saved on the server either; they stay in your browser. The server doesn't log what you send.</dd>
       <dt>In your browser</dt>
-      <dd>Your progress, verified skills, answers and sign-in token are saved in your browser's local storage so you can pick up where you left off. "Clear my saved data" and "Sign out" remove them.</dd>
+      <dd>Your progress, verified skills, answers, application tracking, cover letters, the undo history for your base resume, words you've told the spelling check to ignore, and your sign-in token are saved in your browser's local storage so you can pick up where you left off. "Clear my saved data" and "Sign out" remove them.</dd>
     </dl>
 
     <h2>Who else handles your information</h2>
@@ -55,11 +58,11 @@
       <dt>TeXLive.net</dt>
       <dd>To make your PDF, your resume (as a LaTeX file) is sent to TeXLive.net, a free LaTeX service run by members of the LaTeX community. It has its own privacy policy.</dd>
       <dt>Cloudflare</dt>
-      <dd>Runs the server and the accounts database.</dd>
+      <dd>Runs the server and the accounts database. Its Turnstile service checks that you're a person when you sign in by email or send a problem report; it looks at signals from your browser, and Cloudflare's privacy policy covers it.</dd>
       <dt>GitHub Pages and cdnjs</dt>
       <dd>Serve this page and the PDF-reading library. Like any web host, they can see your IP address when your browser loads files from them.</dd>
       <dt>Resend</dt>
-      <dd>Delivers sign-in code emails. It receives your email address and the email itself.</dd>
+      <dd>Delivers sign-in code emails, and emails problem reports to the person who runs the site. It receives the addresses and the emails themselves.</dd>
       <dt>Google or GitHub</dt>
       <dd>Handle sign-in if you choose to sign in with them.</dd>
     </dl>
@@ -79,10 +82,10 @@
     <p>All traffic uses HTTPS. Sign-in tokens are stored on the server only as one-way hashes. No system is perfectly secure, so avoid putting information on your resume that you wouldn't give an employer, such as your Social Security number.</p>
 
     <h2>Children</h2>
-    <p>Resume Tailor isn't meant for children under 13, and we don't knowingly collect information from them. If you believe a child under 13 has signed up, email us and we'll delete the account.</p>
+    <p>Resume Tailor is for people 16 and older, and we don't knowingly collect information from anyone younger. If you believe someone under 16 has signed up, use "Report a problem" at the bottom of the tool and we'll delete the account.</p>
 
     <h2>Changes</h2>
-    <p>If this policy changes, we'll update this page and its date. If a change affects data we already hold, we'll say so on the tool's page before it takes effect.</p>
+    <p>This page is updated whenever the tool changes what it collects, stores or sends, and its date changes with it. If a change affects data we already hold, we'll say so on the tool's page before it takes effect.</p>
     <p>See also the <a href="terms.html">Terms of Use</a>.</p>
   </main>
 </body>

@@ -30,6 +30,18 @@ function userRow(u) {
     (u.name ? "<button class='btn' data-act='clearname' type='button'>Clear name</button>" : "") +
     "<button class='btn danger' data-act='delete' type='button'>Delete</button></div></div>";
 }
+async function loadReports() {
+  const r = await api("/api/admin/reports");
+  $("reports").innerHTML = r.reports.length ? r.reports.map(x => '<div class="person" data-rid="' + h(x.id) + '"><div><b>' + (x.status === "done" ? "Done" : "New") + "</b> <span class='dim'>" + h(date(x.created_at)) + (x.user_email ? ", from " + h(x.user_email) : ", not signed in") + (x.reply_to ? ", reply to " + h(x.reply_to) : "") + "</span></div>" +
+    '<p style="white-space:pre-wrap;margin:6px 0">' + h(x.message) + "</p>" + (x.details ? "<div class='dim small'>" + h(x.details) + "</div>" : "") +
+    "<div class='row'><button class='btn' type='button' data-rstatus='" + (x.status === "done" ? "new" : "done") + "'>" + (x.status === "done" ? "Mark as new" : "Mark as done") + "</button></div></div>").join("") : "<p class='dim'>No reports yet.</p>";
+  $("reportsBox").hidden = false;
+}
+$("reports").addEventListener("click", async e => {
+  const b = e.target.closest("[data-rstatus]"); if (!b) return;
+  b.disabled = true;
+  try { await api("/api/admin/report", { method: "POST", body: { id: b.closest("[data-rid]").dataset.rid, status: b.dataset.rstatus } }); await loadReports(); } catch { msg("That didn't work."); b.disabled = false; }
+});
 async function loadUsers(more) {
   if (!more) offset = 0;
   const r = await api("/api/admin/users?q=" + encodeURIComponent($("q").value.trim()) + "&offset=" + offset);
@@ -57,6 +69,6 @@ $("users").addEventListener("click", async e => {
     const me = await api("/api/me");
     if (!me.user.admin) { $("who").textContent = "This account isn't an admin. Admins are the emails in ADMIN_EMAILS in the Worker settings."; return; }
     $("who").textContent = "Signed in as " + me.user.email + ".";
-    await loadOverview(); await loadUsers(false);
+    await loadOverview(); await loadReports(); await loadUsers(false);
   } catch { $("who").innerHTML = 'Your sign-in expired. Sign in again on <a href="./">the tool</a>.'; }
 })();

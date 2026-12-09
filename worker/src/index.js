@@ -9,6 +9,8 @@ import { SYSTEM, TASKS } from "./prompts.js";
 import { buildTex } from "../../docs/latex.js";
 import { startLogin, finishLogin, exchangeCode, currentUser, logout, providers, isAdmin, emailLoginOn, emailStart, emailVerify } from "./auth.js";
 import { count, clientEvent, adminApi } from "./admin.js";
+import { botCheck, turnstileOn, report, alert, dailyCheck } from "./ops.js";
+import { TEMPLATES, buildLetterTex } from "../../docs/latex.js";
 
 const MAX_BODY = 250_000;
 const DAY = 24 * 3600 * 1000;
@@ -38,14 +40,15 @@ export default {
     if (path === "/api/health") return json(200, {
       ok: true, claude: !!env.ANTHROPIC_API_KEY, accounts: !!env.DB,
       providers: Object.entries(providers(env)).map(([id, p]) => ({ id, label: p.label })), emailLogin: emailLoginOn(env),
-      requireLogin: requireLogin(env), freeRuns: int(env.FREE_RUNS_PER_MONTH, 20)
+      requireLogin: requireLogin(env), freeRuns: int(env.FREE_RUNS_PER_MONTH, 20),
+      turnstileSiteKey: turnstileOn(env) ? env.TURNSTILE_SITE_KEY : ""
     });
     if (!allowed.includes(origin)) return json(403, { error: "forbidden_origin" });
 
     const user = await currentUser(env, request);
 
     // Rate-limit the endpoints that cost money or do sign-in work; account reads are cheap.
-    if (env.LIMITER && ["/api/claude", "/api/pdf", "/auth/exchange", "/api/event", "/auth/email/start", "/auth/email/verify"].includes(path)) {
+    if (env.LIMITER && ["/api/claude", "/api/pdf", "/auth/exchange", "/api/event", "/auth/email/start", "/auth/email/verify", "/api/report"].includes(path)) {
       const key = (user ? "u:" + user.id : "ip:" + (request.headers.get("CF-Connecting-IP") || "local")) + ":" + path;
       const { success } = await env.LIMITER.limit({ key });
       if (!success) { await count(env, "error", "rate_limited"); return json(429, { error: "rate_limited" }); }
@@ -68,7 +71,12 @@ export default {
       const token = await exchangeCode(env, body.code);
       return token ? json(200, { token }) : json(400, { error: "bad_code" });
     }
-    if (path === "/auth/email/start" && request.method === "POST") { const [st, b] = await emailStart(env, body); return json(st, b); }
+    const ip = request.headers.get("CF-Connecting-IP") || "";
+    if (path === "/auth/email/start" && request.method === "POST") {
+      if (!(await botCheck(env, body.turnstile, ip))) return json(403, { error: "bot_check" });
+      const [st, b] = await emailStart(env, body); return json(st, b);
+    }
+    if (path === "/api/report" && request.method === "POST") { const [st, b] = await report(env, body, user, ip); return json(st, b); }
     if (path === "/auth/email/verify" && request.method === "POST") { const [st, b] = await emailVerify(env, body); return json(st, b); }
     if (path.startsWith("/api/me") || path === "/auth/logout") {
       if (!user) return json(401, { error: "login_required" });
@@ -87,7 +95,7 @@ export default {
         return json(200, await describe(env, { ...user, cloud_save: on }));
       }
       if (path === "/api/me" && request.method === "DELETE") {
-        for (const t of ["user_data", "saved_resumes", "usage", "sessions", "login_codes", "identities"]) await env.DB.prepare("DELETE FROM " + t + " WHERE user_id = ?").bind(user.id).run();
+        for (const t of ["user_data", "saved_resumes", "usage", "sessions", "login_codes", "identities", "reports"]) await env.DB.prepare("DELETE FROM " + t + " WHERE user_id = ?").bind(user.id).run();
         await env.DB.prepare("DELETE FROM email_codes WHERE email = ?").bind((user.email || "").toLowerCase()).run();
         await env.DB.prepare("DELETE FROM users WHERE id = ?").bind(user.id).run();
         return json(200, { ok: true });
@@ -142,11 +150,13 @@ export default {
         const d = await env.DB.prepare("SELECT verified, resume, bank, facts, updated_at FROM user_data WHERE user_id = ?").bind(user.id).first();
         const u = await env.DB.prepare("SELECT task, created_at FROM usage WHERE user_id = ? ORDER BY created_at").bind(user.id).all();
         const saved = await env.DB.prepare("SELECT data FROM saved_resumes WHERE user_id = ? ORDER BY updated_at DESC").bind(user.id).all();
+        const reps = await env.DB.prepare("SELECT created_at, message, details, reply_to, status FROM reports WHERE user_id = ? ORDER BY created_at").bind(user.id).all();
         return json(200, {
           exportedAt: new Date().toISOString(),
           account: { provider: user.provider, email: user.email, name: user.name, plan: user.plan, rememberProfile: !!user.cloud_save, createdAt: new Date(user.created_at).toISOString() },
           profile: d ? { verified: JSON.parse(d.verified), resume: JSON.parse(d.resume), experienceBank: JSON.parse(d.bank), confirmedDetails: JSON.parse(d.facts), updatedAt: new Date(d.updated_at).toISOString() } : null,
           savedResumes: (saved.results || []).map(x => JSON.parse(x.data)),
+          problemReports: (reps.results || []).map(r => ({ at: new Date(r.created_at).toISOString(), message: r.message, details: r.details, replyTo: r.reply_to, status: r.status })),
           usage: (u.results || []).map(r => ({ task: r.task, at: new Date(r.created_at).toISOString() }))
         });
       }
@@ -165,6 +175,7 @@ export default {
   async scheduled(event, env) {
     if (!env.DB) return;
     const now = Date.now();
+    await dailyCheck(env, now).catch(() => {});
     await env.DB.prepare("DELETE FROM sessions WHERE expires_at < ?").bind(now).run();
     await env.DB.prepare("DELETE FROM oauth_states WHERE created_at < ?").bind(now - 3600 * 1000).run();
     await env.DB.prepare("DELETE FROM login_codes WHERE expires_at < ?").bind(now).run();
@@ -227,9 +238,14 @@ async function claude(body, env, user, cors, json) {
   } catch { await refund(); await count(env, "error", "claude_unreachable"); return json(502, { error: "upstream_error" }); }
   if (!upstream.ok || !upstream.body) {
     await refund();
-    const code = upstream.status === 401 || upstream.status === 403 ? "bad_key" : upstream.status === 429 || upstream.status === 529 ? "busy" : "upstream_error";
+    const detail = await upstream.text().catch(() => "");
+    // Out of credit or a rejected key: the developer gets an email; the visitor only hears "try again later".
+    const outOfCredit = upstream.status === 400 && /credit balance/i.test(detail), badKey = upstream.status === 401 || upstream.status === 403;
+    const code = outOfCredit ? "out_of_credit" : badKey ? "bad_key" : upstream.status === 429 || upstream.status === 529 ? "busy" : "upstream_error";
     await count(env, "error", "claude_" + code);
-    return json(502, { error: code, status: upstream.status });
+    if (outOfCredit) await alert(env, "claude_credit", "Claude credit ran out", "Claude answered that the account's credit balance is too low, so the site can't tailor resumes until credit is added in the Anthropic Console (auto-reload is off).");
+    if (badKey) await alert(env, "claude_key", "Claude rejected the API key", "Claude answered " + upstream.status + " to the site's API key. Check ANTHROPIC_API_KEY in the Worker's secrets.");
+    return json(502, { error: outOfCredit || badKey ? "unavailable" : code });
   }
   await count(env, "use", body.task);
   return new Response(upstream.body, { status: 200, headers: { ...cors, "Content-Type": "text/event-stream", "Cache-Control": "no-store" } });
@@ -239,6 +255,10 @@ const cleanEntry = e => {
   const s = (v, n) => String(v ?? "").slice(0, n);
   return { kind: s(e && e.kind, 20), heading: s(e && e.heading, 160), subheading: s(e && e.subheading, 200), tools: s(e && e.tools, 200), date: s(e && e.date, 60), location: s(e && e.location, 80), bullets: (Array.isArray(e && e.bullets) ? e.bullets.slice(0, 12) : []).map(b => s(b, 600)) };
 };
+
+// Where an application stands, for the tracker on Home.
+const STATUSES = ["saved", "applied", "interviewing", "offer", "rejected", "withdrawn"];
+const cleanLetter = l => ({ greeting: String(l.greeting || "").slice(0, 160), paragraphs: (Array.isArray(l.paragraphs) ? l.paragraphs.slice(0, 8) : []).map(p => String(p || "").slice(0, 2000)), closing: String(l.closing || "").slice(0, 60), to: String(l.to || "").slice(0, 120) });
 
 // A saved tailored resume: the resume itself plus the small summaries needed to show it again.
 const MAX_SAVED = 30;
@@ -253,6 +273,9 @@ function cleanSaved(x, id) {
   return {
     id, at: Number.isFinite(+x.at) ? +x.at : Date.now(), updated: Number.isFinite(+x.updated) ? +x.updated : undefined,
     role: s(x.role, 160), company: s(x.company, 160), title: s(x.title, 120), jobLine: s(x.jobLine, 120), resume,
+    status: STATUSES.includes(x.status) ? x.status : "saved", statusAt: Number.isFinite(+x.statusAt) ? +x.statusAt : undefined, appliedOn: s(x.appliedOn, 10), note: s(x.note, 500),
+    match: x.match && typeof x.match === "object" ? Object.fromEntries(["required", "preferred"].map(k => [k, { met: Math.max(0, Math.min(99, +(x.match[k] && x.match[k].met) || 0)), of: Math.max(0, Math.min(99, +(x.match[k] && x.match[k].of) || 0)) }])) : null,
+    template: TEMPLATES.some(t => t.id === x.template) ? x.template : "jake", cover: x.cover && typeof x.cover === "object" ? cleanLetter(x.cover) : null,
     notes: list(x.notes), changes: list(x.changes), cut: list(x.cut), warnings: list(x.warnings), findings: list(x.findings), yes: list(x.yes), suggestions: list(x.suggestions), added: list(x.added),
     gap: { role: s(g.role, 160), company: s(g.company, 160), required: list(g.required), preferred: list(g.preferred), tools: list(g.tools), keywords: list(g.keywords), matched: list(g.matched), possibly_true: list(g.possibly_true), not_true: list(g.not_true), strengthen: list(g.strengthen) },
     answers: x.answers && typeof x.answers === "object" ? Object.fromEntries(Object.entries(x.answers).slice(0, 40).map(([k, v]) => [s(k, 160), { yes: v && v.yes === true ? true : v && v.yes === false ? false : null, ev: s(v && v.ev, 300) }])) : {}
@@ -277,8 +300,10 @@ function cleanResume(r) {
 async function pdf(body, env, cors, json) {
   const r = cleanResume(body && body.resume);
   if (!r) return json(400, { error: "bad_request" });
-  // The .tex is built here from resume JSON, so this endpoint can't compile arbitrary LaTeX.
-  const tex = buildTex(r);
+  const template = TEMPLATES.some(t => t.id === body.template) ? body.template : "jake";
+  // The .tex is built here from resume JSON (and letter text), so this endpoint can't compile arbitrary LaTeX.
+  const letter = body.letter && typeof body.letter === "object" ? cleanLetter(body.letter) : null;
+  const tex = letter ? buildLetterTex(letter, r, { template, date: String(body.date || "").slice(0, 40) }) : buildTex(r, { template });
   const form = new FormData();
   form.append("filename[]", "document.tex");
   form.append("filecontents[]", tex);

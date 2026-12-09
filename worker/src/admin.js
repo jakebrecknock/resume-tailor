@@ -44,6 +44,16 @@ export async function adminApi(env, user, path, method, body, url, json) {
        ORDER BY u.last_seen DESC LIMIT 50 OFFSET ?`).bind(monthStart(), q, q, offset).all()).results || [];
     return json(200, { users: rows, offset });
   }
+  // Problem reports from the site, newest first.
+  if (path === "/api/admin/reports" && method === "GET") {
+    const rows = (await env.DB.prepare("SELECT r.id, r.created_at, r.message, r.details, r.reply_to, r.status, u.email AS user_email FROM reports r LEFT JOIN users u ON u.id = r.user_id ORDER BY r.created_at DESC LIMIT 50").all()).results || [];
+    return json(200, { reports: rows });
+  }
+  if (path === "/api/admin/report" && method === "POST") {
+    if (!["new", "done"].includes(body.status)) return json(400, { error: "bad_status" });
+    await env.DB.prepare("UPDATE reports SET status = ? WHERE id = ?").bind(body.status, parseInt(body.id, 10) || 0).run();
+    return json(200, { ok: true });
+  }
   if (path === "/api/admin/user" && method === "POST") {
     const id = String(body.id || "");
     const u = await env.DB.prepare("SELECT * FROM users WHERE id = ?").bind(id).first();
@@ -54,7 +64,7 @@ export async function adminApi(env, user, path, method, body, url, json) {
       case "clearname": await env.DB.prepare("UPDATE users SET name = '' WHERE id = ?").bind(id).run(); break;
       case "delete":
         if (id === user.id) return json(400, { error: "cant_delete_self" });
-        for (const t of ["user_data", "saved_resumes", "usage", "sessions", "login_codes", "identities"]) await env.DB.prepare("DELETE FROM " + t + " WHERE user_id = ?").bind(id).run();
+        for (const t of ["user_data", "saved_resumes", "usage", "sessions", "login_codes", "identities", "reports"]) await env.DB.prepare("DELETE FROM " + t + " WHERE user_id = ?").bind(id).run();
         await env.DB.prepare("DELETE FROM users WHERE id = ?").bind(id).run(); break;
       default: return json(400, { error: "bad_action" });
     }
