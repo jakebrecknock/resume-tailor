@@ -7,3 +7,6 @@ GOOGLE_CLIENT_SECRET=test-secret
 ALLOWED_ORIGINS=http://localhost:8000
 FREE_RUNS_PER_MONTH=2
 ADMIN_EMAILS=admin@example.com
+RESEND_API_KEY=test
+EMAIL_FROM=Resume Tailor <sign-in@example.com>
+EMAIL_TEST_BASE=http://127.0.0.1:9400

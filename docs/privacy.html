@@ -34,7 +34,7 @@
     <h2>What we collect</h2>
     <dl class="doc-dl">
       <dt>Account details</dt>
-      <dd>When you sign in with Google or GitHub, we receive your name, email address and an account ID from that service. We never see your password.</dd>
+      <dd>If you sign in with your email, we keep your email address and send it a one-time code; we store only a scrambled (hashed) copy of the code, and it stops working after 10 minutes. If you sign in with Google or GitHub, we receive your name, email address and an account ID from that service, and we never see your password. Sign-ins that use the same email address reach the same account.</dd>
       <dt>Usage records</dt>
       <dd>Each time you use a Claude step, we record which step and when. This is how monthly limits work. It contains none of your resume or job text, and we delete records older than about 13 months.</dd>
       <dt>Your profile (signed-in users)</dt>
@@ -59,6 +59,8 @@
       <dd>Runs the server and the accounts database.</dd>
       <dt>GitHub Pages and cdnjs</dt>
       <dd>Serve this page and the PDF-reading library. Like any website host, they can see your IP address when your browser loads files from them.</dd>
+      <dt>Resend</dt>
+      <dd>Delivers sign-in code emails. It receives your email address and the email itself.</dd>
       <dt>Google or GitHub</dt>
       <dd>Handle sign-in if you choose to sign in with them.</dd>
     </dl>

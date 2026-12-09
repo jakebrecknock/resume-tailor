@@ -1,5 +1,5 @@
 // Local stand-ins for Anthropic, TeXLive.net and Google sign-in, for end-to-end tests.
-// Run: node tests/e2e/mocks.mjs   (ports 9100 Claude, 9200 compile, 9300 OAuth)
+// Run: node tests/e2e/mocks.mjs   (ports 9100 Claude, 9200 compile, 9300 OAuth, 9400 Resend)
 import http from "node:http"; import fs from "node:fs"; import os from "node:os"; import path from "node:path";
 import { execFileSync } from "node:child_process";
 const here = path.dirname(new URL(import.meta.url).pathname);
@@ -56,4 +56,19 @@ http.createServer((req, res) => {
     res.writeHead(404); res.end();
   });
 }).listen(9300);
+// Fake Resend: remembers the last code sent to each address. GET /last?to=... reads it back.
+const inbox = {};
+http.createServer((req, res) => {
+  const u = new URL(req.url, "http://127.0.0.1:9400");
+  let b = ""; req.on("data", c => (b += c)); req.on("end", () => {
+    if (u.pathname === "/emails" && req.method === "POST") {
+      if (req.headers.authorization !== "Bearer test") { res.writeHead(401); return res.end("{}"); }
+      const m = JSON.parse(b); const code = (m.subject.match(/^(\d{6}) /) || [])[1];
+      log("EMAIL to=" + m.to.join(",") + " from=" + m.from + " code_in_text=" + m.text.includes(code));
+      inbox[m.to[0]] = code; res.writeHead(200, { "Content-Type": "application/json" }); return res.end(JSON.stringify({ id: "em_1" }));
+    }
+    if (u.pathname === "/last") { res.writeHead(200, { "Content-Type": "text/plain" }); return res.end(inbox[u.searchParams.get("to")] || ""); }
+    res.writeHead(404); res.end();
+  });
+}).listen(9400);
 console.log("mocks ready");

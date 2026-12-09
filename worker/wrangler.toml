@@ -14,6 +14,9 @@ COUNTED_TASKS = "tailor"        # which tasks count as a "run"
 DAILY_CALL_LIMIT = "60"         # all Claude calls per user per rolling 24 hours
 ADMIN_EMAILS = "jakebrecknock@icloud.com"   # these sign-ins get the unlimited plan
 SITE_PRICE = "$5 a year"       # personal site: hosted, updates automatically, download anytime (payments not set up yet)
+# Sign-in code emails (sent through Resend; needs the RESEND_API_KEY secret and a verified domain)
+EMAIL_FROM = "Resume Tailor <sign-in@jakebrecknock.com>"
+EMAIL_DAILY_LIMIT = "95"         # Resend's free plan allows 100 a day
 # SITES_BASE = "https://sites.jakebrecknock.com"   # optional custom domain for hosted sites
 
 # Accounts database (free tier). Create it, then paste its id here:

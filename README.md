@@ -57,6 +57,14 @@ npx wrangler deploy                          # prints https://resume-tailor.<you
 Put that address in `docs/config.js` and push.
 
 ### 3. Sign-in (free)
+Every method reaches the same account when the email matches, so people can sign up with an email and later use Google, or the other way round.
+
+**Email + code (the main way):** uses Resend's free plan (3,000 emails a month, 100 a day; the Worker stops at `EMAIL_DAILY_LIMIT`). At resend.com: sign up, Domains → Add domain → `jakebrecknock.com`, add the DNS records it shows at your domain host and wait for Verified, then API Keys → Create (Sending access).
+```sh
+npx wrangler secret put RESEND_API_KEY
+```
+`EMAIL_FROM` in `wrangler.toml` must use the verified domain. Codes are 6 digits, work for 10 minutes, allow 5 tries, and an address can get one a minute and 5 an hour. Until the key is set, the page just doesn't offer email sign-in.
+
 **Google:** Google Cloud Console → APIs & Services → Credentials → Create OAuth client ID (Web application). Authorized redirect URI: `https://resume-tailor.<you>.workers.dev/auth/callback`. On the consent screen, add your privacy and terms links (`https://jakebrecknock.com/resume-tailor/privacy.html` and `terms.html`).
 **GitHub (optional):** Settings → Developer settings → OAuth Apps → New. Callback URL: the same `/auth/callback` address.
 ```sh
@@ -79,7 +87,9 @@ Create a key at console.anthropic.com, **set a monthly spend limit there**, then
 | `ADMIN_EMAILS` | your email | These sign-ins get the unlimited plan and the website download |
 | `SITE_PRICE` | `$5 a year` | Shown on the website step |
 | `SITES_BASE` | (unset) | Optional custom address for hosted sites, e.g. `https://sites.jakebrecknock.com` (route that domain to the Worker in Cloudflare) |
-| `[[ratelimits]]` | 10/min | Per user (or IP) on Claude, PDF and sign-in exchange |
+| `EMAIL_FROM` | `Resume Tailor <sign-in@jakebrecknock.com>` | Sender of sign-in codes; its domain must be verified in Resend |
+| `EMAIL_DAILY_LIMIT` | `95` | Most code emails per day (Resend's free plan allows 100) |
+| `[[ratelimits]]` | 10/min | Per user (or IP) on Claude, PDF, sign-in exchange and email codes |
 
 Give someone a year of the site subscription by hand (until payments exist); it lets them publish and download:
 ```sh

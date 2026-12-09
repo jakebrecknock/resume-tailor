@@ -152,19 +152,85 @@ const loginUrl = id => API_BASE + "/auth/login?provider=" + encodeURIComponent(i
 function openAccount() { renderAccount(); const d = $("acct"); if (!d.open) d.showModal(); }
 $("acctBtn").addEventListener("click", openAccount);
 $("acctClose").addEventListener("click", () => $("acct").close());
+// Email sign-in: send a code, then trade it for a session. emailFlow survives re-renders.
+let emailFlow = null;
+const EMAIL_ERR = {
+  bad_email: "Enter a full email address, like name@example.com.",
+  wait: "A code was just sent. Wait a minute before asking for another.",
+  too_many_codes: "Too many codes for this address. Try again in an hour, or use another way to sign in.",
+  email_limit: "The site has sent all the sign-in emails it can today. Try again tomorrow, or use another way to sign in.",
+  email_failed: "The code email couldn't be sent. Check the address and try again.",
+  email_unavailable: "Email sign-in isn't available right now. Use another way to sign in.",
+  code_expired: "That code has expired. Send a new one.",
+  too_many_tries: "Too many wrong codes. Send a new one.",
+  rate_limited: ERR.rate_limited, offline: ERR.offline
+};
+function emailMsg(text, bad) { const m = $("emailMsg"); if (m) { m.className = "status" + (bad ? " err" : ""); m.textContent = text; } }
+async function sendCode(email) {
+  try { await api("/auth/email/start", { method: "POST", body: { email } }); emailFlow = { email }; return true; }
+  catch (e) { emailMsg(e.code === "wait" && e.retryIn ? "A code was just sent. Wait " + e.retryIn + " seconds before asking for another." : EMAIL_ERR[e.code] || "The code couldn't be sent. Try again.", true); return false; }
+}
+function wireEmail() {
+  const ef = $("emailForm"), cf = $("codeForm");
+  if (ef) {
+    const inp = $("emailIn"); try { inp.value = localStorage.getItem("resumeTailor.email") || ""; } catch {}
+    ef.onsubmit = async e => {
+      e.preventDefault();
+      const email = inp.value.trim();
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) { emailMsg(EMAIL_ERR.bad_email, true); inp.focus(); return; }
+      $("emailSend").disabled = true; emailMsg("Sending...");
+      if (await sendCode(email)) { try { localStorage.setItem("resumeTailor.email", email); } catch {} renderAccount(); $("codeIn").focus(); emailMsg("Code sent."); }
+      else $("emailSend").disabled = false;
+    };
+  }
+  if (cf) {
+    const inp = $("codeIn");
+    inp.oninput = () => { const d = inp.value.replace(/\D/g, "").slice(0, 6); if (inp.value !== d) inp.value = d; if (d.length === 6) cf.requestSubmit(); };
+    cf.onsubmit = async e => {
+      e.preventDefault();
+      const code = inp.value.replace(/\D/g, "");
+      if (code.length !== 6) { emailMsg("Enter the 6-digit code from the email.", true); return; }
+      $("codeGo").disabled = true; emailMsg("Checking...");
+      try {
+        const r = await api("/auth/email/verify", { method: "POST", body: { email: emailFlow.email, code } });
+        token = r.token; try { localStorage.setItem(TOKEN, token); } catch {}
+        emailFlow = null; await refreshMe(); $("acct").close(); setMsg("Signed in. Your profile will be remembered."); await pullProfile();
+      } catch (er) {
+        $("codeGo").disabled = false; inp.select();
+        emailMsg(er.code === "wrong_code" ? "That code isn't right." + (er.left ? " " + er.left + (er.left === 1 ? " try" : " tries") + " left." : "") : EMAIL_ERR[er.code] || "Sign-in didn't work. Try again.", true);
+      }
+    };
+    $("codeResend").onclick = async () => { emailMsg("Sending..."); if (await sendCode(emailFlow.email)) { emailMsg("New code sent. The old one no longer works."); inp.value = ""; inp.focus(); } };
+    $("codeBack").onclick = () => { emailFlow = null; renderAccount(); $("emailIn").focus(); };
+  }
+}
 function renderAccount() {
   $("acctBtn").textContent = me ? (me.user.name || me.user.email || "Account").split(" ")[0] : "Sign in";
   const b = $("acctBody");
   if (!me) {
-    const btns = config.providers.length ? config.providers.map(p => '<a class="btn btn-solid" href="' + h(loginUrl(p.id)) + '">Sign in with ' + h(p.label) + "</a>").join("") : '<p class="dim">Sign-in isn\'t set up on this site yet.</p>';
-    b.innerHTML = "<p>Sign in so the tool remembers your record (resume, skills, experience and confirmed details) and builds on it every time. It's free" + (config.freeRuns ? ", with " + h(config.freeRuns) + " tailored resumes a month" : "") + ".</p>" +
-      '<div class="row">' + btns + "</div>" +
-      '<p class="dim small">By signing in you agree to the <a href="terms.html">Terms</a> and <a href="privacy.html">Privacy Policy</a>. Your profile is remembered on the server; you can turn that off or delete everything at any time.</p>';
+    const intro = "<p>Sign in so the tool remembers your record (resume, skills, experience and confirmed details) and builds on it every time. It's free" + (config.freeRuns ? ", with " + h(config.freeRuns) + " tailored resumes a month" : "") + ".</p>";
+    const oauth = config.providers.map(p => '<a class="btn' + (config.emailLogin ? "" : " btn-solid") + '" href="' + h(loginUrl(p.id)) + '">Continue with ' + h(p.label) + "</a>").join("");
+    let form = "";
+    if (config.emailLogin && !emailFlow) form =
+      '<form class="email-form" id="emailForm" novalidate><label class="f" for="emailIn">Email</label>' +
+      '<div class="email-row"><input type="email" id="emailIn" autocomplete="email" inputmode="email" spellcheck="false" placeholder="name@example.com" required>' +
+      '<button class="btn btn-solid" type="submit" id="emailSend">Send code</button></div>' +
+      "<p class='dim small'>New here? This makes your account. We'll email you a 6-digit code; there's no password to remember.</p></form>";
+    else if (config.emailLogin) form =
+      '<form class="email-form" id="codeForm" novalidate><p>We sent a 6-digit code to <b>' + h(emailFlow.email) + "</b>. It works for 10 minutes. Check spam if it isn't there.</p>" +
+      '<label class="f" for="codeIn">Code</label><div class="email-row"><input type="text" id="codeIn" class="code-in" autocomplete="one-time-code" inputmode="numeric" pattern="[0-9]*" maxlength="7" placeholder="123456" required>' +
+      '<button class="btn btn-solid" type="submit" id="codeGo">Sign in</button></div>' +
+      '<div class="row"><button class="linkish" type="button" id="codeResend">Send a new code</button><button class="linkish" type="button" id="codeBack">Use a different email</button></div></form>';
+    const methods = form ? form + (oauth ? '<p class="or">or</p><div class="row oauth">' + oauth + "</div>" : "") : oauth ? '<div class="row">' + oauth + "</div>" : '<p class="dim">Sign-in isn\'t set up on this site yet.</p>';
+    b.innerHTML = intro + methods + '<p class="status" id="emailMsg" role="status" aria-live="polite"></p>' +
+      '<p class="dim small">By signing in you agree to the <a href="terms.html">Terms</a> and <a href="privacy.html">Privacy Policy</a>. Signing in with Google or GitHub using the same email reaches the same account. Your profile is remembered on the server; you can turn that off or delete everything at any time.</p>';
+    wireEmail();
     return;
   }
   const u = me.user, use = me.usage;
   const pct = use.limit ? Math.min(100, Math.round((use.used / use.limit) * 100)) : 0;
-  b.innerHTML = "<p><b>" + h(u.name || "Signed in") + "</b><br><span class='dim'>" + h(u.email) + " via " + h(u.provider) + "</span></p>" +
+  const METHOD = { email: "Email code", google: "Google", github: "GitHub" };
+  b.innerHTML = "<p><b>" + h(u.name || u.email || "Signed in") + "</b><br><span class='dim'>" + (u.name ? h(u.email) + "<br>" : "") + "Signs in with " + h((u.methods || [u.provider]).map(m => METHOD[m] || m).join(", ")) + "</span></p>" +
     (use.limit ? "<p>Tailored resumes this month: <b>" + use.used + " of " + use.limit + "</b></p><div class='meter' aria-hidden='true'><span style='width:" + pct + "%'></span></div><p class='dim small'>Resets " + h(new Date(use.resetsAt).toLocaleDateString(undefined, { month: "long", day: "numeric", timeZone: "UTC" })) + ".</p>" : "<p>Plan: <b>unlimited</b></p>") +
     "<label class='toggle'><input type='checkbox' id='cloudSave'" + (u.cloudSave ? " checked" : "") + "><span><b>Remember my profile</b><br><span class='dim small'>Keeps your resume, verified skills, added experience and confirmed details on your account so every resume builds on them, on any device. Turning this off deletes them from the server.</span></span></label>" +
     "<div class='row'><button class='btn' id='exportBtn' type='button'>Download my data</button><button class='btn' id='logoutBtn' type='button'>Sign out</button>" + (u.admin ? "<a class='btn' href='admin.html'>Admin</a>" : "") + "</div>" +

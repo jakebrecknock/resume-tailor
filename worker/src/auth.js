@@ -1,4 +1,5 @@
-// Sign-in with Google or GitHub (OAuth 2.0 + PKCE), one-time login codes, and bearer sessions.
+// Sign-in by email code, or with Google or GitHub (OAuth 2.0 + PKCE); one-time login codes; bearer sessions.
+// One account can be reached by several methods: they are joined by verified email address.
 // Tokens are random 32-byte values; only their SHA-256 hashes are stored.
 
 const enc = new TextEncoder();
@@ -87,18 +88,33 @@ export async function finishLogin(env, url) {
 
 export const isAdmin = (env, email) => !!email && (env.ADMIN_EMAILS || "").toLowerCase().split(",").map(s => s.trim()).filter(Boolean).includes(email.toLowerCase());
 
+// Finds the account for this sign-in method, or the account that already uses this verified
+// email (so Google, GitHub and email all reach the same account), or makes a new one.
 async function upsertUser(env, provider, p) {
-  const now = Date.now();
-  let u = await env.DB.prepare("SELECT * FROM users WHERE provider = ? AND provider_id = ?").bind(provider, p.id).first();
+  const now = Date.now(), email = String(p.email || "").trim().slice(0, 200);
+  let u = null;
+  const ident = await env.DB.prepare("SELECT user_id FROM identities WHERE provider = ? AND provider_id = ?").bind(provider, p.id).first();
+  if (ident) u = await env.DB.prepare("SELECT * FROM users WHERE id = ?").bind(ident.user_id).first();
+  if (!u && email) u = await env.DB.prepare("SELECT * FROM users WHERE lower(email) = lower(?) ORDER BY created_at LIMIT 1").bind(email).first();
   if (!u) {
-    u = { id: crypto.randomUUID(), plan: isAdmin(env, p.email) ? "unlimited" : "free" };
+    u = { id: crypto.randomUUID(), email, plan: isAdmin(env, email) ? "unlimited" : "free" };
     await env.DB.prepare("INSERT INTO users (id, provider, provider_id, email, name, plan, cloud_save, created_at, last_seen) VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?)")
-      .bind(u.id, provider, p.id, p.email.slice(0, 200), p.name.slice(0, 120), u.plan, now, now).run();
+      .bind(u.id, provider, p.id, email, String(p.name || "").slice(0, 120), u.plan, now, now).run();
   } else {
-    const plan = isAdmin(env, p.email) ? "unlimited" : u.plan;
-    await env.DB.prepare("UPDATE users SET email = ?, name = ?, plan = ?, last_seen = ? WHERE id = ?").bind(p.email.slice(0, 200), p.name.slice(0, 120), plan, now, u.id).run();
+    // Keep the address the account was made with; fill in a name if we didn't have one.
+    const keepEmail = u.email || email;
+    const plan = isAdmin(env, keepEmail) ? "unlimited" : u.plan;
+    await env.DB.prepare("UPDATE users SET email = ?, name = CASE WHEN name = '' THEN ? ELSE name END, plan = ?, last_seen = ? WHERE id = ?")
+      .bind(keepEmail, String(p.name || "").slice(0, 120), plan, now, u.id).run();
   }
+  await env.DB.prepare("INSERT OR IGNORE INTO identities (provider, provider_id, user_id, created_at) VALUES (?, ?, ?, ?)").bind(provider, p.id, u.id, now).run();
   return u;
+}
+
+async function newSession(env, userId) {
+  const token = rand(), now = Date.now();
+  await env.DB.prepare("INSERT INTO sessions (token_hash, user_id, created_at, expires_at) VALUES (?, ?, ?, ?)").bind(await sha256(token), userId, now, now + SESSION_MS).run();
+  return token;
 }
 
 export async function exchangeCode(env, code) {
@@ -107,9 +123,7 @@ export async function exchangeCode(env, code) {
   if (!row) return null;
   await env.DB.prepare("DELETE FROM login_codes WHERE code_hash = ?").bind(h).run();
   if (row.expires_at < Date.now()) return null;
-  const token = rand(), now = Date.now();
-  await env.DB.prepare("INSERT INTO sessions (token_hash, user_id, created_at, expires_at) VALUES (?, ?, ?, ?)").bind(await sha256(token), row.user_id, now, now + SESSION_MS).run();
-  return token;
+  return newSession(env, row.user_id);
 }
 
 export async function currentUser(env, request) {
@@ -121,3 +135,71 @@ export async function currentUser(env, request) {
 }
 
 export const logout = (env, user) => env.DB.prepare("DELETE FROM sessions WHERE token_hash = ?").bind(user.token_hash).run();
+
+// ---------- email sign-in: a 6-digit code, sent through Resend ----------
+const EMAIL_CODE_MS = 10 * 60 * 1000, RESEND_WAIT_MS = 60 * 1000, HOUR = 3600 * 1000;
+const MAX_TRIES = 5, MAX_CODES_PER_HOUR = 5;
+export const emailLoginOn = env => !!(env.DB && env.RESEND_API_KEY && env.EMAIL_FROM);
+export const cleanEmail = v => {
+  const e = String(v || "").trim().toLowerCase();
+  return e.length <= 200 && /^[^\s@<>",;:()]{1,64}@[a-z0-9.-]{1,190}\.[a-z]{2,}$/.test(e) && !e.includes("..") ? e : "";
+};
+const sixDigits = () => { const a = new Uint32Array(1); let n; do { crypto.getRandomValues(a); n = a[0]; } while (n >= 4294000000); return String(n % 1000000).padStart(6, "0"); };
+const codeHash = (email, code) => sha256("email-code:" + email + ":" + code);
+const today = () => new Date().toISOString().slice(0, 10);
+const bump = (env, kind, code) => env.DB.prepare("INSERT INTO events (day, kind, code, n) VALUES (?, ?, ?, 1) ON CONFLICT(day, kind, code) DO UPDATE SET n = n + 1").bind(today(), kind, code).run().catch(() => {});
+
+// Returns [status, body]. The reply is the same whether or not an account exists.
+export async function emailStart(env, body) {
+  if (!emailLoginOn(env)) return [503, { error: "email_unavailable" }];
+  const email = cleanEmail(body.email);
+  if (!email) return [400, { error: "bad_email" }];
+  const now = Date.now();
+  const row = await env.DB.prepare("SELECT * FROM email_codes WHERE email = ?").bind(email).first();
+  if (row && now - row.created_at < RESEND_WAIT_MS) return [429, { error: "wait", retryIn: Math.ceil((RESEND_WAIT_MS - (now - row.created_at)) / 1000) }];
+  const inWindow = row && now - row.window_start < HOUR;
+  if (inWindow && row.sends >= MAX_CODES_PER_HOUR) return [429, { error: "too_many_codes" }];
+  // Stay under the email service's daily allowance (Resend's free plan allows 100 a day).
+  const cap = parseInt(env.EMAIL_DAILY_LIMIT || "95", 10);
+  const sent = await env.DB.prepare("SELECT n FROM events WHERE day = ? AND kind = 'email' AND code = 'sent'").bind(today()).first();
+  if (sent && sent.n >= cap) { await bump(env, "error", "email_daily_limit"); return [503, { error: "email_limit" }]; }
+
+  const code = sixDigits();
+  const r = await fetch((env.EMAIL_TEST_BASE || "https://api.resend.com") + "/emails", {
+    method: "POST",
+    headers: { Authorization: "Bearer " + env.RESEND_API_KEY, "Content-Type": "application/json" },
+    body: JSON.stringify({
+      from: env.EMAIL_FROM, to: [email],
+      subject: code + " is your Resume Tailor sign-in code",
+      text: "Your Resume Tailor sign-in code is " + code + ".\n\nIt works for 10 minutes. If you didn't ask for it, you can ignore this email: nobody can sign in without the code.\n",
+      html: '<div style="font-family:Menlo,Consolas,monospace;font-size:15px;line-height:1.6;color:#1d262d">' +
+        '<p>Your Resume Tailor sign-in code is</p><p style="font-size:30px;font-weight:700;letter-spacing:6px;margin:8px 0 16px">' + code + "</p>" +
+        "<p>It works for 10 minutes. If you didn't ask for it, you can ignore this email: nobody can sign in without the code.</p></div>"
+    })
+  }).catch(() => null);
+  if (!r || !r.ok) { await bump(env, "error", "email_send_failed"); return [502, { error: "email_failed" }]; }
+  await bump(env, "email", "sent");
+  await env.DB.prepare(`INSERT INTO email_codes (email, code_hash, attempts, sends, window_start, created_at, expires_at) VALUES (?, ?, 0, 1, ?, ?, ?)
+    ON CONFLICT(email) DO UPDATE SET code_hash = excluded.code_hash, attempts = 0, created_at = excluded.created_at, expires_at = excluded.expires_at,
+      sends = CASE WHEN ? THEN email_codes.sends + 1 ELSE 1 END, window_start = CASE WHEN ? THEN email_codes.window_start ELSE excluded.window_start END`)
+    .bind(email, await codeHash(email, code), now, now, now + EMAIL_CODE_MS, inWindow ? 1 : 0, inWindow ? 1 : 0).run();
+  return [200, { ok: true, expiresIn: EMAIL_CODE_MS / 1000, resendIn: RESEND_WAIT_MS / 1000 }];
+}
+
+export async function emailVerify(env, body) {
+  if (!emailLoginOn(env)) return [503, { error: "email_unavailable" }];
+  const email = cleanEmail(body.email), code = String(body.code || "").replace(/\D/g, "");
+  if (!email || code.length !== 6) return [400, { error: "wrong_code", left: null }];
+  const row = await env.DB.prepare("SELECT * FROM email_codes WHERE email = ?").bind(email).first();
+  if (!row || row.expires_at < Date.now()) return [400, { error: "code_expired" }];
+  if (row.attempts >= MAX_TRIES) return [400, { error: "too_many_tries" }];
+  if (await codeHash(email, code) !== row.code_hash) {
+    await env.DB.prepare("UPDATE email_codes SET attempts = attempts + 1 WHERE email = ?").bind(email).run();
+    const left = MAX_TRIES - row.attempts - 1;
+    return [400, left > 0 ? { error: "wrong_code", left } : { error: "too_many_tries" }];
+  }
+  // Spend the code but keep the hourly send count.
+  await env.DB.prepare("UPDATE email_codes SET code_hash = '', expires_at = 0 WHERE email = ?").bind(email).run();
+  const user = await upsertUser(env, "email", { id: email, email, name: "" });
+  return [200, { token: await newSession(env, user.id) }];
+}

@@ -6,7 +6,7 @@
 // turns on "Save to my account", which keeps only their resume JSON and verified skills.
 import { SYSTEM, TASKS } from "./prompts.js";
 import { buildTex } from "../../docs/latex.js";
-import { startLogin, finishLogin, exchangeCode, currentUser, logout, providers, isAdmin } from "./auth.js";
+import { startLogin, finishLogin, exchangeCode, currentUser, logout, providers, isAdmin, emailLoginOn, emailStart, emailVerify } from "./auth.js";
 import { count, clientEvent, adminApi } from "./admin.js";
 import { servePublic, getSite, saveSite, refreshSnapshot, siteActive } from "./sites.js";
 
@@ -40,7 +40,7 @@ export default {
 
     if (path === "/api/health") return json(200, {
       ok: true, claude: !!env.ANTHROPIC_API_KEY, accounts: !!env.DB,
-      providers: Object.entries(providers(env)).map(([id, p]) => ({ id, label: p.label })),
+      providers: Object.entries(providers(env)).map(([id, p]) => ({ id, label: p.label })), emailLogin: emailLoginOn(env),
       requireLogin: requireLogin(env), freeRuns: int(env.FREE_RUNS_PER_MONTH, 20)
     });
     if (!allowed.includes(origin)) return json(403, { error: "forbidden_origin" });
@@ -48,7 +48,7 @@ export default {
     const user = await currentUser(env, request);
 
     // Rate-limit the endpoints that cost money or do sign-in work; account reads are cheap.
-    if (env.LIMITER && ["/api/claude", "/api/pdf", "/auth/exchange", "/api/event"].includes(path)) {
+    if (env.LIMITER && ["/api/claude", "/api/pdf", "/auth/exchange", "/api/event", "/auth/email/start", "/auth/email/verify"].includes(path)) {
       const key = (user ? "u:" + user.id : "ip:" + (request.headers.get("CF-Connecting-IP") || "local")) + ":" + path;
       const { success } = await env.LIMITER.limit({ key });
       if (!success) { await count(env, "error", "rate_limited"); return json(429, { error: "rate_limited" }); }
@@ -71,6 +71,8 @@ export default {
       const token = await exchangeCode(env, body.code);
       return token ? json(200, { token }) : json(400, { error: "bad_code" });
     }
+    if (path === "/auth/email/start" && request.method === "POST") { const [st, b] = await emailStart(env, body); return json(st, b); }
+    if (path === "/auth/email/verify" && request.method === "POST") { const [st, b] = await emailVerify(env, body); return json(st, b); }
     if (path.startsWith("/api/me") || path === "/auth/logout") {
       if (!user) return json(401, { error: "login_required" });
       if (path === "/auth/logout" && request.method === "POST") { await logout(env, user); return json(200, { ok: true }); }
@@ -83,7 +85,8 @@ export default {
         return json(200, await describe(env, { ...user, cloud_save: on }));
       }
       if (path === "/api/me" && request.method === "DELETE") {
-        for (const t of ["sites", "user_data", "usage", "sessions", "login_codes"]) await env.DB.prepare("DELETE FROM " + t + " WHERE user_id = ?").bind(user.id).run();
+        for (const t of ["sites", "user_data", "usage", "sessions", "login_codes", "identities"]) await env.DB.prepare("DELETE FROM " + t + " WHERE user_id = ?").bind(user.id).run();
+        await env.DB.prepare("DELETE FROM email_codes WHERE email = ?").bind((user.email || "").toLowerCase()).run();
         await env.DB.prepare("DELETE FROM users WHERE id = ?").bind(user.id).run();
         return json(200, { ok: true });
       }
@@ -136,6 +139,7 @@ export default {
     await env.DB.prepare("DELETE FROM sessions WHERE expires_at < ?").bind(now).run();
     await env.DB.prepare("DELETE FROM oauth_states WHERE created_at < ?").bind(now - 3600 * 1000).run();
     await env.DB.prepare("DELETE FROM login_codes WHERE expires_at < ?").bind(now).run();
+    await env.DB.prepare("DELETE FROM email_codes WHERE window_start < ? AND expires_at < ?").bind(now - 3600 * 1000, now).run();
     await env.DB.prepare("DELETE FROM usage WHERE created_at < ?").bind(now - 400 * DAY).run();
     await env.DB.prepare("DELETE FROM events WHERE day < ?").bind(new Date(now - 400 * DAY).toISOString().slice(0, 10)).run();
   }
@@ -156,8 +160,10 @@ async function usageOf(env, user) {
 
 async function describe(env, user) {
   const { runs } = await usageOf(env, user);
+  const ids = await env.DB.prepare("SELECT provider FROM identities WHERE user_id = ? ORDER BY created_at").bind(user.id).all();
+  const methods = [...new Set((ids.results || []).map(r => r.provider))];
   return {
-    user: { email: user.email, name: user.name, provider: user.provider, plan: user.plan, cloudSave: !!user.cloud_save, siteActive: siteActive(user), admin: isAdmin(env, user.email) },
+    user: { email: user.email, name: user.name, provider: user.provider, methods: methods.length ? methods : [user.provider], plan: user.plan, cloudSave: !!user.cloud_save, siteActive: siteActive(user), admin: isAdmin(env, user.email) },
     sitePrice: env.SITE_PRICE || "$5 a year",
     usage: { used: runs, limit: user.plan === "unlimited" ? null : int(env.FREE_RUNS_PER_MONTH, 20), resetsAt: new Date(nextMonth()).toISOString() }
   };

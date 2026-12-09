@@ -194,16 +194,43 @@ with sync_playwright() as p:
     pg.reload(); pg.wait_for_timeout(800)
     ok("other device's session ends after deletion", pg.inner_text("#acctBtn") == "Sign in")
 
-    # Admin page: sign in as the admin email and use it.
+    # Email sign-in: make an account with just an email and a code.
+    ctx4, pg4 = page_for(b, 390, 844)
+    pg4.goto(SITE); pg4.evaluate("localStorage.clear()"); pg4.reload(); pg4.wait_for_timeout(500)
+    pg4.click("#acctBtn")
+    ok("sign-in offers email first, then Google", pg4.is_visible("#emailIn") and "Continue with Google" in pg4.inner_text("#acctBody"))
+    pg4.fill("#emailIn", "not-an-email"); pg4.click("#emailSend")
+    ok("bad email address is caught", "full email address" in pg4.inner_text("#emailMsg"))
+    pg4.fill("#emailIn", "Admin@Example.com"); pg4.click("#emailSend"); pg4.wait_for_selector("#codeIn", timeout=10000)
+    ok("code screen names the address", "Admin@Example.com" in pg4.inner_text("#acctBody"))
+    code = urllib.request.urlopen("http://127.0.0.1:9400/last?to=admin@example.com").read().decode()
+    ok("code email sent (lowercased address)", len(code) == 6)
+    wrong = "000000" if code != "000000" else "111111"
+    pg4.fill("#codeIn", wrong); wait_js(pg4, "document.getElementById('emailMsg').textContent.includes('left')")
+    ok("wrong code says how many tries are left", "4 tries left" in pg4.inner_text("#emailMsg"), pg4.inner_text("#emailMsg"))
+    pg4.click("#codeResend"); wait_js(pg4, "/Wait \\d+ seconds/.test(document.getElementById('emailMsg').textContent)")
+    ok("resending too soon is refused with a wait time", True)
+    pg4.fill("#codeIn", code); wait_js(pg4, "document.getElementById('acctBtn').textContent !== 'Sign in'", timeout=10000)
+    ok("signed in with an email code", not pg4.is_visible("#acct"))
+    pg4.click("#acctBtn"); body4 = pg4.inner_text("#acctBody")
+    ok("email account shows its sign-in method and admin link", "Signs in with Email code" in body4 and pg4.locator("#acctBody a[href='admin.html']").count() == 1, body4)
+    r = urllib.request.Request(API + "/auth/email/verify", data=json.dumps({"email": "admin@example.com", "code": code}).encode(), headers={"Content-Type": "application/json", "Origin": "http://localhost:8000"}, method="POST")
+    try: urllib.request.urlopen(r); reused = True
+    except urllib.error.HTTPError as e: reused = e.code != 400
+    ok("a used code can't be used again", not reused)
+
+    # Admin page: sign in with Google using the same email; it reaches the same account.
     urllib.request.urlopen("http://127.0.0.1:9300/as-admin").read()
     ctx3, pg3 = page_for(b, 1280, 900)
     pg3.goto(SITE); pg3.evaluate("localStorage.clear()"); pg3.reload(); pg3.wait_for_timeout(500)
     sign_in(pg3); pg3.click("#acctBtn")
+    ok("Google with the same email joins the email account", "Signs in with Email code, Google" in pg3.inner_text("#acctBody"), pg3.inner_text("#acctBody"))
     ok("admin link shows for admins", pg3.locator("#acctBody a[href='admin.html']").count() == 1)
     pg3.goto(SITE + "admin.html"); pg3.wait_for_selector("#tiles .tile", timeout=10000)
     ev = pg3.inner_text("#events")
     ok("admin overview shows anonymous counts", "tailor" in ev and "quota_exceeded" in ev, ev[:300])
     ok("admin lists people", "admin@example.com" in pg3.inner_text("#users"))
+    ok("one account, not two, for the same email", pg3.inner_text("#users").lower().count("admin@example.com") == 1, pg3.inner_text("#users")[:300])
     pg3.click("button[data-act='grant_site']"); _t.sleep(0.8)
     ok("admin can grant a site subscription", "Subscribed to" in pg3.inner_text("#users"))
     pg3.click("button[data-act='delete']"); pg3.click("button[data-act='delete']"); _t.sleep(0.6)

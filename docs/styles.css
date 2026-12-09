@@ -106,10 +106,10 @@ a.btn { text-decoration: none; }
 .row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-top: 16px; }
 .row:empty, #stop4Row:has(> [hidden]:only-child) { display: none; }
 
-input[type=text], textarea { width: 100%; font: inherit; font-size: 16px; color: var(--ink); background: var(--term-bg); border: 1px solid var(--rule-strong); padding: 10px 12px; caret-color: var(--signal); }
-:root[data-theme="light"] input[type=text], :root[data-theme="light"] textarea { background: var(--panel-2); }
-input[type=text]::placeholder, textarea::placeholder { color: var(--dim); }
-input[type=text]:focus, textarea:focus { outline: none; border-color: var(--signal); box-shadow: inset 0 -2px 0 var(--signal); }
+input[type=text], input[type=email], textarea { width: 100%; font: inherit; font-size: 16px; color: var(--ink); background: var(--term-bg); border: 1px solid var(--rule-strong); padding: 10px 12px; caret-color: var(--signal); }
+:root[data-theme="light"] input[type=text], :root[data-theme="light"] input[type=email], :root[data-theme="light"] textarea { background: var(--panel-2); }
+input[type=text]::placeholder, input[type=email]::placeholder, textarea::placeholder { color: var(--dim); }
+input[type=text]:focus, input[type=email]:focus, textarea:focus { outline: none; border-color: var(--signal); box-shadow: inset 0 -2px 0 var(--signal); }
 textarea { resize: vertical; line-height: 1.5; }
 label.f { display: block; font-weight: 600; margin: 18px 0 6px; font-size: 14px; }
 details { margin-top: 12px; }
@@ -254,6 +254,16 @@ select { width: 100%; font: inherit; font-size: 16px; color: var(--ink); backgro
 dialog#acct { width: min(560px, calc(100vw - 24px)); max-height: calc(100vh - 48px); overflow: auto; background: var(--panel); color: var(--ink); border: 1px solid var(--rule-strong); padding: 22px 24px 26px; }
 dialog#acct::backdrop { background: rgba(10, 12, 14, .7); }
 #acctBody p { margin: 10px 0; }
+.email-form .f { margin-top: 6px; }
+.email-row { display: flex; gap: 8px; }
+.email-row input { flex: 1; min-width: 0; min-height: 44px; }
+.email-row .btn { flex: none; }
+.code-in { font-size: 22px !important; letter-spacing: .35em; font-variant-numeric: tabular-nums; }
+.email-form .row { margin-top: 10px; gap: 18px; }
+.or { display: flex; align-items: center; gap: 12px; color: var(--dim); font-size: 13px; margin: 18px 0 8px !important; }
+.or::before, .or::after { content: ""; flex: 1; border-top: 1px solid var(--rule); }
+.oauth { margin-top: 0; }
+#emailMsg:empty { display: none; }
 .meter { height: 10px; background: var(--term-bg); border: 1px solid var(--rule-strong); margin: 6px 0 4px; }
 .meter > span { display: block; height: 100%; background: var(--signal); }
 .toggle { display: grid; grid-template-columns: 22px 1fr; gap: 10px; align-items: start; padding: 12px 0; border-top: 1px solid var(--rule); cursor: pointer; }
