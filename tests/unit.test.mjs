@@ -496,11 +496,12 @@ test("cover letter prompts carry the avoid-ai-writing rules, and polishing rewri
 });
 
 // ---------- the look: guard against the usual generated-site tells ----------
-test("styles keep the folder look and avoid generated-site tells", () => {
+test("styles keep the marked-up-draft look and avoid generated-site tells", () => {
   const css = fs.readFileSync(new URL("../docs/styles.css", import.meta.url), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
   const fams = new Set([...css.matchAll(/font-family:\s*"([^"]+)"/g)].map(m => m[1]));
-  assert.deepEqual([...fams], ["Atkinson Hyperlegible Next"], "one typeface");
-  assert.ok(!/(^|[^-])linear-gradient|radial-gradient|conic-gradient/.test(css), "no gradient washes (the busy bar's stripes are the only repeating pattern)");
+  assert.deepEqual([...fams].sort(), ["Atkinson Hyperlegible Next", "CMU Serif"], "the resume's face for headings, one face for reading");
+  const rules = css.split("}").map(r => r.split("{"));
+  for (const [sel, body] of rules) if (body && /gradient\(/.test(body)) assert.match(sel, /\.ruler/, "no gradient washes; only the ruler's tick marks: " + sel.trim());
   assert.ok(!/background-clip:\s*text/.test(css), "no gradient text");
   for (const [, r] of css.matchAll(/border-radius:\s*(\d+)px/g)) assert.ok(+r <= 7, "no pill or big rounded corners: " + r + "px");
   for (const [, sh] of css.matchAll(/box-shadow:\s*([^;}]+)/g)) for (const part of sh.split(/,(?![^(]*\))/)) {
@@ -511,8 +512,10 @@ test("styles keep the folder look and avoid generated-site tells", () => {
   assert.ok(!/#(6366f1|7c3aed|8b5cf6|a855f7|4f46e5)/i.test(css), "no purple or indigo accents");
   assert.ok(!/content:\s*"\\?(2713|2714|2013|2022|25cf|2192|✓|•|→)/.test(css), "status marks are drawn, not typed glyphs");
   assert.match(css, /prefers-reduced-motion: reduce/); assert.match(css, /forced-colors: active/);
-  assert.match(css, /:focus-visible \{ outline: 3px solid var\(--focus\)/, "one strong focus style");
-  assert.match(css, /--folder:/); assert.match(css, /\.tape button\.is-active/);
+  assert.match(css, /:focus-visible \{ outline: 2px solid var\(--ink\); outline-offset: 2px; box-shadow: 0 0 0 6px var\(--mark\)/, "one strong focus style");
+  assert.match(css, /--mark:/); assert.match(css, /\.tape button\.is-active \.lbl \{ background: var\(--mark\)/);
+  assert.match(css, /\.sec-head h2 \{[^}]*font-variant: small-caps/, "headings set like the resume's");
+  for (const f of ["cmu-serif-500-roman", "cmu-serif-700-roman", "cmu-serif-500-italic"]) assert.ok(fs.statSync(new URL("../docs/fonts/" + f + ".woff2", import.meta.url)).size < 60000, f + " is subset");
   const html = fs.readFileSync(new URL("../docs/index.html", import.meta.url), "utf8");
   assert.ok(!/schibsted/i.test(html), "no second font loaded");
   assert.match(html, /<span class="sec-path">Step 1 of 4<\/span>/, "step count kept for screen readers");

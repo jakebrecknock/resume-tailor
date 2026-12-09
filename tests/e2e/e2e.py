@@ -53,6 +53,10 @@ with sync_playwright() as p:
     urllib.request.urlopen("http://127.0.0.1:9300/reset").read()
     pg.goto(SITE); pg.evaluate("localStorage.clear()"); pg.reload(); pg.wait_for_timeout(600)
 
+    # First visit: the promise, what happens next, what it won't do, and an example page instead of a blank one.
+    ok("a first visit opens with what the tool does", pg.is_visible("#intro") and "strongest true resume" in pg.inner_text("#intro") and pg.is_visible("#after") and "What it won't do" in pg.inner_text("#after"))
+    ok("the preview shows a labelled example with its two notes", "Example" in pg.inner_text("#sheetLabel") and pg.locator("#sheet.example mark.flag").count() >= 2 and pg.is_visible("#exKey") and "not added" in pg.inner_text("#exKey"))
+    ok("the page has a ruler across its 8.5 inches", pg.locator(".proof .ruler span").count() == 8)
     # Signed out: Claude steps ask you to sign in.
     pg.click("#pasteBox summary"); pg.fill("#paste", TEXT); pg.fill("#major", "Mechanical Engineering")
     pg.click("#read"); pg.wait_for_timeout(300)
@@ -68,6 +72,7 @@ with sync_playwright() as p:
 
     # Step 1
     pg.click("#read"); pg.wait_for_selector("#fixBox:not([hidden])", timeout=20000)
+    ok("once there's a resume, the intro and example give way to it", not pg.is_visible("#intro") and not pg.is_visible("#after") and not pg.is_visible("#exKey") and "Example" not in pg.inner_text("#sheetLabel"))
     ok("extraction check: faithful copy has no mismatches", pg.inner_text("#s1").startswith("Done. Every fact matched"), pg.inner_text("#s1"))
     pg.fill("#fix", "Add my middle initial J."); pg.click("#fixBtn"); wait_status(pg, "s1", "Fixed")
     ok("fix applied and flagged against the PDF", "Alex J. Rivera" in pg.inner_text("#readChecks"), pg.inner_text("#readChecks")[:120])

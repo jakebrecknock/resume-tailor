@@ -8,6 +8,7 @@ import { zipFiles } from "./zip.js";
 import { resumeDocx, letterDocx } from "./docx.js";
 import { spellCheck, replaceWord, letterWords, spellCheckText } from "./spell.js";
 import { aiWritingIssues, needsPolish, letterPlain, issueFindings } from "./aiwriting.js";
+import { EXAMPLE, EXAMPLE_MARKS } from "./example.js";
 import { MAX_LINES, MAX_LINKS, KINDS as CONTACT_KINDS, PLACEHOLDER, isLink, contactCounts, missingBasics, suggestLinks, contactUrl } from "./contact.js";
 import { mountEditor, tidy, blankResume } from "./editor.js";
 import { API_BASE } from "./config.js";
@@ -363,9 +364,13 @@ function sheetHTML(r, marks) {
   }
   return o;
 }
-function showView(which) { $("sheet").hidden = which !== "sheet"; $("pdfv").hidden = which !== "pdf"; }
+function showView(which) { $("sheet").hidden = which !== "sheet"; $("pdfv").hidden = which !== "pdf"; if (which === "pdf") $("exKey").hidden = true; }
 function showSheet(r, label, live, marks) {
   showView("sheet");
+  // Before there's a resume, the page shows a made-up example of what you'll get, with its two notes.
+  const example = !r && !live;
+  $("exKey").hidden = !example; $("sheet").classList.toggle("example", example);
+  if (example) { $("sheet").innerHTML = sheetHTML(EXAMPLE, EXAMPLE_MARKS); $("sheetLabel").textContent = "Example: a tailored resume"; $("fit").textContent = "One page."; return; }
   $("sheet").innerHTML = sheetHTML(r, marks);
   $("sheet").classList.toggle("live", !!live);
   if (!live && $("sheetLabel").textContent !== (label || "Preview")) $("sheet").scrollTop = 0;
@@ -648,6 +653,8 @@ drop.addEventListener("drop", e => { e.preventDefault(); drop.classList.remove("
 $("paste").addEventListener("input", e => { S.text = e.target.value; save(false); });
 $("major").addEventListener("input", e => { S.major = e.target.value; save(false); });
 function renderReadChecks() {
+  // A first visit opens with what the tool does and what it won't; once there's a resume, straight to work.
+  $("intro").hidden = $("after").hidden = !!S.resume;
   mountContact("1");
   const f = S.resume && S.text ? checkExtraction(S.text, S.resume) : [];
   $("readChecks").innerHTML = findingsHTML(f, f.length ? "Compare these with your original" : "");
@@ -933,7 +940,7 @@ function renderGap() {
     '<section class="gsec"><h3><span class="dot ok" aria-hidden="true"></span>Matched</h3>' + list(g.matched, m => "<li><b>" + h(m.item) + "</b>: " + h(m.where) + "</li>") +
     ((S.gapMoved || []).length ? '<p class="dim small">Claude listed ' + h(S.gapMoved.map(m => m.item).join(", ")) + " as missing, but " + (S.gapMoved.length > 1 ? "they're" : "it's") + " in your record, so the tool moved " + (S.gapMoved.length > 1 ? "them" : "it") + " to matched.</p>" : "") +
     findingsHTML(warn, "Double-check these matches") + "</section>" +
-    '<section class="gsec gsec-ask"><h3><span class="dot maybe" aria-hidden="true"></span>Possibly true: confirm each</h3>' + (qs || '<p class="dim small">None.</p>') + "</section>" +
+    '<section class="gsec gsec-ask"><h3><span class="dot maybe" aria-hidden="true"></span><span>Possibly true: confirm each</span></h3>' + (qs || '<p class="dim small">None.</p>') + "</section>" +
     '<section class="gsec"><h3><span class="dot miss" aria-hidden="true"></span>Missing: won\'t be added</h3>' + list(g.not_true, m => "<li><b>" + h(m.item) + "</b>. How to build it: " + h(m.how_to_build) + "</li>") + "</section>" +
     (strong ? '<section class="gsec"><h3><span class="dot ink" aria-hidden="true"></span>Make it stronger</h3><p class="dim small">True specifics turn a good bullet into a strong one. Your answers are added to your record.</p>' + strong + "</section>" : "");
   $("tailorRow").hidden = false; checkAnswers();
@@ -1326,7 +1333,7 @@ function applyTheme(t) {
   document.documentElement.dataset.theme = t;
   $("themeToggle").querySelector(".tt-label").textContent = t === "dark" ? "Light" : "Dark";
   $("themeToggle").setAttribute("aria-label", t === "dark" ? "Switch to light colors" : "Switch to dark colors");
-  const m = document.querySelector('meta[name="theme-color"]'); if (m) m.content = t === "dark" ? "#3a3322" : "#dcc38b";
+  const m = document.querySelector('meta[name="theme-color"]'); if (m) m.content = t === "dark" ? "#151515" : "#ffffff";
   try { localStorage.setItem("rt-theme", t); } catch {}
 }
 applyTheme(document.documentElement.dataset.theme || "light");

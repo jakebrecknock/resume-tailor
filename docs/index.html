@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Resume Tailor: the strongest true resume for each job</title>
   <meta name="description" content="Build a record of what you've actually done, paste a job posting, and get an honest gap report plus the strongest true one-page resume for that job, as a PDF.">
-  <meta name="theme-color" content="#dcc38b">
+  <meta name="theme-color" content="#ffffff">
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="Resume Tailor">
   <meta property="og:title" content="Resume Tailor: the strongest true resume for each job">
@@ -20,7 +20,8 @@
   <meta name="twitter:description" content="An honest gap report and the strongest true one-page resume for each job.">
   <meta name="twitter:image" content="https://jakebrecknock.com/resume-tailor/og.png">
   <link rel="preload" href="fonts/atkinson-hyperlegible-next-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 32 32%27%3E%3Cpath d=%27M2 7a2 2 0 0 1 2-2h8l3 3h13a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2z%27 fill=%27%23dcc38b%27 stroke=%27%230b0c0c%27 stroke-width=%272%27/%3E%3Cpath d=%27M8 14h16M8 19h11%27 stroke=%27%230b0c0c%27 stroke-width=%272%27/%3E%3C/svg%3E">
+  <link rel="preload" href="fonts/cmu-serif-500-roman.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 32 32%27%3E%3Crect x=%275.5%27 y=%272.5%27 width=%2721%27 height=%2727%27 fill=%27%23fff%27 stroke=%27%23111%27 stroke-width=%271.5%27/%3E%3Crect x=%279%27 y=%2711%27 width=%2714%27 height=%274%27 fill=%27%23ffe14d%27/%3E%3Cpath d=%27M10 8h12M10 13h12M10 18h12M10 22h8%27 stroke=%27%23111%27 stroke-width=%271.5%27/%3E%3C/svg%3E">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://cdnjs.cloudflare.com https://challenges.cloudflare.com; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob:; connect-src 'self' https://*.workers.dev https://*.jakebrecknock.com http://127.0.0.1:8787 http://localhost:8787; frame-src 'self' blob: https://challenges.cloudflare.com; worker-src 'self' blob:; base-uri 'self'; form-action 'self'">
   <link rel="stylesheet" href="styles.css">
   <script src="theme.js"></script>
@@ -105,8 +106,11 @@
         </section>
 
         <section class="panel" id="p1" aria-labelledby="h1">
+          <div class="intro" id="intro" hidden>
+            <p class="hero">The strongest true resume for each job.</p>
+            <p class="lede">Bring the resume you have and paste a job posting. You get an honest report on what matches and what's missing, then a one-page PDF built only from what you've actually done.</p>
+          </div>
           <div class="sec-head"><h2 tabindex="-1" id="h1">Your resume</h2><span class="sec-path">Step 1 of 4</span></div>
-          <p class="lede">Build a record of what you've actually done, then paste any job posting. You get an honest gap report and the strongest true one-page resume for that job, as a PDF. Nothing you haven't done gets added.</p>
           <p class="hint">Start with the resume you have. Claude copies every fact exactly as written; nothing gets improved at this step.</p>
           <label class="drop" id="drop"><input type="file" id="file" accept="application/pdf,.pdf" hidden><b>Drop your resume PDF here, or choose a file</b><span class="dim" id="fileName">The text is read in your browser.</span></label>
           <details id="pasteBox"><summary>Paste the text instead</summary><textarea id="paste" rows="8" placeholder="Paste the full text of your resume"></textarea></details>
@@ -115,6 +119,20 @@
           <input type="text" id="major" placeholder="e.g. Biology, Marketing, Mechanical Engineering">
           <div class="row"><button class="btn btn-solid" id="read" type="button">Read my resume</button><button class="btn" id="stop1" type="button" hidden>Stop</button></div>
           <p class="status" id="s1" role="status"></p>
+          <div class="after" id="after" hidden>
+            <h3>What happens next</h3>
+            <ol class="how">
+              <li><b>Your record.</b> Tick the skills you've used and add experience that isn't on your resume. Saying where is optional.</li>
+              <li><b>The job.</b> Paste a posting. The gap report comes first: what you have, what you might, and what's missing.</li>
+              <li><b>One page.</b> The strongest true version, as a PDF in Jake's LaTeX layout, with a cover letter if you want one.</li>
+            </ol>
+            <h3>What it won't do</h3>
+            <ul class="never">
+              <li>Add a skill, job, title, date or number you didn't give it.</li>
+              <li>Turn "used it in a class" into "expert".</li>
+              <li>Keep your job postings. They're used once and not stored on this site.</li>
+            </ul>
+          </div>
           <div id="readChecks"></div>
           <div id="baseNotes"></div>
           <div id="baseSpell"></div>
@@ -181,7 +199,14 @@
         <aside class="proof" aria-label="Resume preview">
           <div class="proof-bar"><span class="proof-title" id="sheetLabel">Preview</span><span id="fit"></span></div>
           <div class="proof-bed" tabindex="0" aria-label="Preview area">
-            <div class="sheet" id="sheet" tabindex="0" aria-label="Resume page"><div class="empty">Your resume prints here once Claude reads it.</div></div>
+            <div class="ex-key" id="exKey" hidden>
+              <ol>
+                <li><b>Asked for, and true.</b> The posting wants Python and Excel; Alex used both at Northfield, so those bullets lead.</li>
+                <li><b>Asked for, not added.</b> The posting also wants Tableau. Alex hasn't used it, so it stays off and the gap report suggests a way to learn it.</li>
+              </ol>
+            </div>
+            <div class="ruler" aria-hidden="true"><span>1</span><span>2</span><span>3</span><span>4</span><span>5</span><span>6</span><span>7</span><span>8</span></div>
+            <div class="sheet" id="sheet" tabindex="0" aria-label="Resume page"></div>
             <div class="pdfv" id="pdfv" hidden></div>
           </div>
         </aside>

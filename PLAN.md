@@ -30,7 +30,7 @@ This file is at the repo root, outside `docs/`, so it isn't published on the sit
 - **Contact and links** on step 1, Home and the result: 5 lines at most, 3 of them links; email and LinkedIn strongly suggested, not required; link suggestions from the posting and major, never invented.
 - **Cover letters** follow avoid-ai-writing (Conor Bronsdon, MIT): its rules in the prompt, its detector on every draft, a targeted rewrite of flagged spans, and flags on what the person types.
 - **Every layout fits one page:** the Worker tightens spacing in up to three steps and refuses a layout that still runs over; the picker shows page proofs.
-- **Visual overhaul:** the manila folder and plain-form look (see README, Look). Guarded by a unit test against generated-site tells.
+- **Visual overhaul (second try):** the marked-up draft: resume-style headings in Computer Modern, ink, highlighter and red pen, an inch ruler on the page, a first-visit intro with an example page. See README, Look. Guarded by a unit test against generated-site tells.
 
 ## Jake's own steps (not code)
 - **Turn on the new pieces:** set the secrets `ALERT_EMAIL`, `TURNSTILE_SITE_KEY` and `TURNSTILE_SECRET`, apply the new migration, add the DMARC record, and copy the CI workflow (README, Setup steps 5 to 7, and GitHub Actions).
