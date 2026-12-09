@@ -3,7 +3,6 @@ import { enforce, norm } from "./rules.js";
 import { parsePartial, parseFinal } from "./partial-json.js";
 import { checkExtraction, checkTailored, checkGap, flaggedTerms, reconcileGap } from "./checks.js";
 import { compareResumes } from "./compare.js";
-import { buildSite, THEMES, DEFAULT_SHOW } from "./site.js";
 import { mountEditor, tidy } from "./editor.js";
 import { API_BASE } from "./config.js";
 
@@ -11,14 +10,15 @@ import { API_BASE } from "./config.js";
 // The record (resume, verified skills, added experience, confirmed details) is the core of the tool.
 // It lives in this browser, and for signed-in users with "Remember my profile" on, on the server too.
 const KEY = "resumeTailor.v1", TOKEN = "resumeTailor.token";
-const blank = () => ({ step: 1, major: "", text: "", resume: null, groups: null, checks: {}, verified: [], bank: [], facts: [], job: "", gap: null, answers: {}, strong: {}, result: null, site: null, profileAt: 0, history: [] });
+const blank = () => ({ step: 1, major: "", text: "", resume: null, groups: null, checks: {}, verified: [], bank: [], facts: [], job: "", gap: null, answers: {}, strong: {}, result: null, profileAt: 0, history: [] });
 let S = blank();
 try { const raw = localStorage.getItem(KEY); if (raw) S = { ...blank(), ...JSON.parse(raw) }; } catch {}
+delete S.site; if (!(S.step >= 0 && S.step <= 4)) S.step = 1; // older saves
 const $ = id => document.getElementById(id);
 const h = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const J = o => JSON.stringify(o);
 let config = { providers: [], requireLogin: false, accounts: false, claude: false };
-let me = null; // { user, usage, sitePrice }
+let me = null; // { user, usage }
 let token = null; try { token = localStorage.getItem(TOKEN); } catch {}
 
 let pushTimer = null;
@@ -293,7 +293,7 @@ function sheetHTML(r, marks) {
   }
   return o;
 }
-function showView(which) { $("sheet").hidden = which !== "sheet"; $("pdfv").hidden = which !== "pdf"; $("sitebox").hidden = which !== "site"; }
+function showView(which) { $("sheet").hidden = which !== "sheet"; $("pdfv").hidden = which !== "pdf"; }
 function showSheet(r, label, live, marks) {
   showView("sheet");
   $("sheet").innerHTML = sheetHTML(r, marks);
@@ -346,7 +346,7 @@ async function showPdf(blob, label) {
 }
 const saveBlob = (blob, name) => { const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); };
 const fileBase = () => ((S.resume && S.resume.name ? S.resume.name.replace(/[^A-Za-z0-9 _-]/g, "").trim().replace(/\s+/g, "_") : "") || "resume");
-// Store-only .zip, for Overleaf's Upload Project and for the website.
+// Store-only .zip, for Overleaf's Upload Project.
 function zipFiles(files) {
   const enc = new TextEncoder(), parts = [], central = [];
   let offset = 0;
@@ -365,8 +365,8 @@ function zipFiles(files) {
 }
 
 /* ================= steps ================= */
-const NAMES = ["Resume", "Record", "Job", "Result", "Website"];
-function canGo(n) { return n === 0 || n === 1 || (n === 2 && !!S.resume) || (n === 3 && !!S.resume && S.verified.length > 0) || (n === 4 && !!S.result) || (n === 5 && !!S.resume); }
+const NAMES = ["Resume", "Record", "Job", "Result"];
+function canGo(n) { return n === 0 || n === 1 || (n === 2 && !!S.resume) || (n === 3 && !!S.resume && S.verified.length > 0) || (n === 4 && !!S.result); }
 // Steps are in the browser history, so Back and Forward move between them.
 function go(n, opt = {}) {
   if (!canGo(n)) return;
@@ -376,8 +376,8 @@ function go(n, opt = {}) {
     const hash = n === 0 ? "#home" : "#step-" + n;
     try { if (moved && !opt.replace) history.pushState({ step: n }, "", hash); else history.replaceState({ step: n }, "", hash); } catch {}
   }
-  for (let i = 0; i <= 5; i++) $("p" + i).hidden = i !== n;
-  const done = [!!S.resume, S.verified.length > 0, !!S.gap, !!S.result, !!(S.site && S.site.copy)];
+  for (let i = 0; i <= 4; i++) $("p" + i).hidden = i !== n;
+  const done = [!!S.resume, S.verified.length > 0, !!S.gap, !!S.result];
   $("steps").innerHTML = '<li class="home-item"><button type="button" data-go="0"' + (n === 0 ? ' class="is-active" aria-current="page"' : "") + '><kbd>H</kbd>Home</button></li>' +
     NAMES.map((t, i) => '<li><button type="button" data-go="' + (i + 1) + '"' + (i + 1 === n ? ' class="is-active" aria-current="step"' : "") + (canGo(i + 1) ? "" : " disabled") + "><kbd>" + (i + 1) + "</kbd>" + t + (done[i] && i + 1 !== n ? '<span class="done" aria-label="done">ok</span>' : "") + "</button></li>").join("");
   if (n === 0) renderHome();
@@ -385,7 +385,6 @@ function go(n, opt = {}) {
   if (n === 2) { renderSkills(); renderBank(); }
   if (n === 3) renderGap();
   if (n === 4) renderResult();
-  else if (n === 5) renderSite();
   else showSheet(S.resume, "Your resume");
   // When the person moved on, bring the new step's heading into view and give it focus.
   if (moved && !opt.replace) { const hd = $("p" + n).querySelector("h2"); if (hd.getBoundingClientRect().top < 0) hd.scrollIntoView({ block: "start" }); hd.focus({ preventScroll: true }); }
@@ -429,7 +428,6 @@ function renderHome() {
   else {
     acts.push('<button class="btn btn-solid" type="button" data-home-go="' + (S.verified.length ? 3 : 2) + '">Tailor for a new job</button>');
     acts.push('<button class="btn" type="button" data-home-go="1">Update your base resume</button>');
-    acts.push('<button class="btn" type="button" data-home-go="5">Your website</button>');
   }
   $("homeActions").innerHTML = acts.join("");
   $("homeHint").textContent = S.resume ? "Everything you've made and everything the tool knows about you. Anything you add here is used the next time Claude writes a resume, only where it fits the job." : "Start by reading your resume. After that, this page keeps your resumes, skills and experience in one place.";
@@ -830,120 +828,11 @@ function openCompare(R) {
 $("cmpClose").addEventListener("click", () => $("cmp").close());
 for (const b of document.querySelectorAll("#cmp [data-side]")) b.addEventListener("click", () => { $("cmp").dataset.show = b.dataset.side; for (const x of document.querySelectorAll("#cmp [data-side]")) x.setAttribute("aria-pressed", String(x === b)); });
 
-/* ================= step 5: website ================= */
-// S.site = { copy, theme, palette, show, focus, why }. Published sites are rebuilt by the server
-// from the saved record on every visit, so they update whenever the record changes.
-let siteInfo = null; // { active, until, price, site: { url, published, ... } }
-const CONTACT_LABEL = { email: "Email", phone: "Phone", website: "Website", linkedin: "LinkedIn", github: "GitHub", other: "Other links" };
-async function loadSiteInfo() {
-  if (!me) { siteInfo = null; return; }
-  try {
-    siteInfo = await api("/api/me/site");
-    const sv = siteInfo.site;
-    if (sv && !S.site && sv.copy && sv.copy.headline) { S.site = { copy: sv.copy, theme: sv.theme, palette: sv.palette, show: sv.show, focus: "" }; save(false); }
-  } catch { siteInfo = null; }
-}
-function siteHtml() { return S.site ? buildSite(S.resume, S.site.copy, S.site.theme, S.site.palette, { bank: S.bank, show: S.site.show }) : ""; }
-// The preview draws the site at a real width (a laptop or a phone) and scales it down to fit the column.
-// Until the person picks, a narrow preview column shows the phone view, which stays readable.
-let siteSize = null;
-function fitSite() {
-  const stage = $("siteStage"), f = $("sitev");
-  if ($("sitebox").hidden || !stage.clientWidth) return;
-  const size = siteSize || (stage.clientWidth < 640 ? "phone" : "desktop");
-  for (const x of document.querySelectorAll("#sitebox [data-size]")) x.setAttribute("aria-pressed", String(x.dataset.size === size));
-  const W = size === "phone" ? 390 : 1280, H = stage.clientHeight;
-  const s = Math.min(1, (stage.clientWidth - (size === "phone" ? 24 : 0)) / W, size === "phone" ? (H - 16) / 760 : 1);
-  stage.classList.toggle("phone", size === "phone");
-  f.style.width = W + "px";
-  f.style.height = (size === "phone" ? Math.min(844, (H - 16) / s) : H / s) + "px";
-  f.style.transform = "scale(" + s + ")";
-  f.style.left = size === "phone" ? Math.max(0, (stage.clientWidth - W * s) / 2) + "px" : "0";
-  f.style.top = size === "phone" ? "8px" : "0";
-}
-new ResizeObserver(fitSite).observe($("siteStage"));
-window.addEventListener("resize", fitSite);
-for (const b of document.querySelectorAll("#sitebox [data-size]")) b.addEventListener("click", () => {
-  siteSize = b.dataset.size;
-  fitSite();
-});
-$("siteFull").addEventListener("click", () => {
-  const url = URL.createObjectURL(new Blob([siteHtml()], { type: "text/html" }));
-  window.open(url, "_blank", "noopener"); setTimeout(() => URL.revokeObjectURL(url), 60000);
-});
-function showSitePreview() { if (!S.site) return; showView("site"); fitSite(); $("sitev").srcdoc = siteHtml(); $("sheetLabel").textContent = "Website preview: " + (THEMES[S.site.theme] || THEMES.transit).name; $("fit").textContent = "It's interactive. Try it."; }
-let siteTimer = null;
-function siteChanged() {
-  save(false); renderSiteDesign(); showSitePreview();
-  if (me && siteInfo && siteInfo.active && siteInfo.site && siteInfo.site.published) { clearTimeout(siteTimer); siteTimer = setTimeout(() => pushSite(true), 700); }
-}
-async function pushSite(publish, unpublish) {
-  try {
-    siteInfo = await api("/api/me/site", { method: "PUT", body: { theme: S.site.theme, palette: S.site.palette, show: S.site.show, copy: S.site.copy, publish: !!publish, unpublish: !!unpublish } });
-    if (publish) { await pushProfile(); setMsg("Your site is live and will update with your record."); }
-    if (unpublish) setMsg("Your site is unpublished.");
-  } catch (e) {
-    setMsg(e.code === "subscription_required" ? "Publishing needs a site subscription." : e.code === "remember_off" ? "Turn on Remember my profile in your account first; your site is built from it." : failText(e), true);
-  }
-  renderSiteOut();
-}
-function renderSiteDesign() {
-  const t = S.site.theme in THEMES ? S.site.theme : "transit";
-  $("themes").innerHTML = '<legend class="f">Theme</legend>' + Object.entries(THEMES).map(([id, th]) => '<label class="theme-opt"><input type="radio" name="theme" value="' + id + '"' + (id === t ? " checked" : "") + "><b>" + h(th.name) + '</b><span class="dim">' + h(th.blurb) + "</span></label>").join("");
-  const pals = THEMES[t].palettes;
-  $("palettes").innerHTML = '<legend class="f">Colors</legend>' + Object.entries(pals).map(([id, pl]) => '<label><input type="radio" name="pal" value="' + id + '"' + (id === S.site.palette ? " checked" : "") + "> " + h(pl.name) + "</label>").join("");
-  const kinds = [...new Set(((S.resume && S.resume.contact) || []).map(c => (c.kind in DEFAULT_SHOW ? c.kind : "other")))];
-  const show = { ...DEFAULT_SHOW, ...(S.site.show || {}) };
-  $("shows").innerHTML = '<legend class="f">Show on my site</legend>' + kinds.map(k => '<label><input type="checkbox" data-show="' + k + '"' + (show[k] ? " checked" : "") + "> " + h(CONTACT_LABEL[k]) + "</label>").join("");
-  $("siteDesign").hidden = false;
-}
-function renderSiteOut() {
-  const price = (siteInfo && siteInfo.price) || (me && me.sitePrice) || "$5 a year";
-  let o = S.site && S.site.why ? '<p class="dim small">Claude picked ' + h((THEMES[S.site.theme] || {}).name || "") + ": " + h(S.site.why) + "</p>" : "";
-  if (!me) o += '<div class="warn"><b>Personal site: ' + h(price) + ".</b><p class='small' style='margin:6px 0 0'>Hosted at your own link, updates itself whenever your record changes, and you can download it anytime. Sign in to get started; payments aren't set up yet.</p></div>";
-  else if (!siteInfo || !siteInfo.active) o += '<div class="warn"><b>Personal site: ' + h(price) + ".</b><p class='small' style='margin:6px 0 0'>Hosted at your own link, updates itself whenever your record changes, and you can download it anytime. If you stop subscribing, your site stays up as it was but stops updating. Payments aren't set up yet; the preview is free.</p></div>";
-  else {
-    const sv = siteInfo.site;
-    if (!me.user.cloudSave) o += "<div class='warn'>Your site is built from your saved record. Turn on <b>Remember my profile</b> in your account to publish.</div>";
-    else if (sv && sv.published) o += "<h3>Your site is live</h3><a class='siteurl' href='" + h(sv.url) + "' target='_blank' rel='noopener'>" + h(sv.url) + "</a><p class='dim small'>It updates by itself whenever your record changes. Design changes here save automatically.</p><div class='row'><button class='btn' id='dlSite' type='button'>Download (.zip)</button><button class='btn' id='unpubSite' type='button'>Unpublish</button></div>";
-    else o += "<div class='row'><button class='btn btn-solid' id='pubSite' type='button'>Publish my site</button><button class='btn' id='dlSite' type='button'>Download (.zip)</button></div><p class='dim small'>Publishing puts it at a public link that updates with your record.</p>";
-    if (siteInfo.until) o += "<p class='dim small'>Site subscription active until " + h(new Date(siteInfo.until).toLocaleDateString(undefined, { month: "long", day: "numeric", year: "numeric", timeZone: "UTC" })) + ".</p>";
-  }
-  if (S.site && S.site.copy) o += (S.site.copy.headline ? "<h3>Headline</h3><p>" + h(S.site.copy.headline) + "</p>" : "") + (S.site.copy.about ? "<h3>About</h3><p>" + h(S.site.copy.about) + "</p>" : "");
-  $("siteOut").innerHTML = o;
-  if ($("pubSite")) $("pubSite").onclick = () => pushSite(true);
-  if ($("unpubSite")) $("unpubSite").onclick = () => pushSite(false, true);
-  if ($("dlSite")) $("dlSite").onclick = () => saveBlob(zipFiles([{ name: "index.html", text: siteHtml() }]), fileBase() + "_website.zip");
-}
-async function renderSite() {
-  $("siteFocus").value = (S.site && S.site.focus) || "";
-  await loadSiteInfo();
-  if (!S.site) { $("siteDesign").hidden = true; renderSiteOut(); showSheet(S.resume, "Your resume"); return; }
-  renderSiteDesign(); renderSiteOut(); showSitePreview();
-}
-$("themes").addEventListener("change", e => { if (e.target.name !== "theme") return; S.site.theme = e.target.value; S.site.palette = Object.keys(THEMES[S.site.theme].palettes)[0]; siteChanged(); });
-$("palettes").addEventListener("change", e => { if (e.target.name !== "pal") return; S.site.palette = e.target.value; siteChanged(); });
-$("shows").addEventListener("change", e => { const k = e.target.dataset.show; if (!k) return; S.site.show = { ...DEFAULT_SHOW, ...(S.site.show || {}), [k]: e.target.checked }; siteChanged(); });
-$("makeSite").addEventListener("click", async () => {
-  if (!S.resume) return;
-  $("makeSite").disabled = true;
-  const focus = $("siteFocus").value.trim();
-  const c = await callClaude("site", { resume: S.resume, bank: S.bank, verified: S.verified, facts: S.facts, focus }, { stopBtn: $("stop5"), statusEl: $("s5"), label: "Writing your site..." });
-  $("makeSite").disabled = false;
-  if (c === null) return;
-  if (!c || typeof c.headline !== "string") { $("s5").className = "status err"; $("s5").textContent = ERR.invalid_json; return; }
-  const theme = c.theme in THEMES ? c.theme : "transit";
-  const palette = c.palette in THEMES[theme].palettes ? c.palette : Object.keys(THEMES[theme].palettes)[0];
-  S.site = { copy: { headline: c.headline, about: c.about, highlights: c.highlights || [], skills: c.skills || [] }, theme, palette, show: (S.site && S.site.show) || { ...DEFAULT_SHOW }, focus, why: c.why || "" };
-  $("s5").textContent = "Your site is ready to preview. Check every line, the same as your resume.";
-  await renderSite(); siteChanged(); go(5);
-});
-
 /* ================= chrome ================= */
 function setMsg(text, err) { $("sbMsg").textContent = text; $("sbMsg").classList.toggle("is-err", !!err); }
 for (const id of ["clearAll", "clearAll2"]) $(id).addEventListener("click", () => {
   const b = $(id);
-  if (b.dataset.sure) { try { localStorage.removeItem(KEY); } catch {} S = blank(); $("paste").value = ""; $("major").value = ""; $("fixBox").hidden = true; $("fileName").textContent = "The text is read in your browser."; b.textContent = "Clear this browser's data"; delete b.dataset.sure; for (const k of ["s1", "s2", "s3", "s4", "s5"]) $(k).textContent = ""; go(1); setMsg(me ? "Cleared this browser. Your saved profile is still on your account." : "Cleared."); }
+  if (b.dataset.sure) { try { localStorage.removeItem(KEY); } catch {} S = blank(); $("paste").value = ""; $("major").value = ""; $("fixBox").hidden = true; $("fileName").textContent = "The text is read in your browser."; b.textContent = "Clear this browser's data"; delete b.dataset.sure; for (const k of ["s0", "s1", "s2", "s3", "s4"]) $(k).textContent = ""; go(1); setMsg(me ? "Cleared this browser. Your saved profile is still on your account." : "Cleared."); }
   else { b.dataset.sure = "1"; b.textContent = "Press again to clear this browser"; }
 });
 const clockFmt = new Intl.DateTimeFormat("en-US", { timeZone: "America/Chicago", hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false });
@@ -964,13 +853,13 @@ new MutationObserver(muts => {
 }).observe($("work"), { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ["class"] });
 document.addEventListener("keydown", e => {
   if (e.metaKey || e.ctrlKey || e.altKey || $("acct").open || $("cmp").open || /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName) || e.target.isContentEditable) return;
-  if (/^[1-5]$/.test(e.key) && canGo(+e.key)) { go(+e.key); $("p" + e.key).querySelector("h2").scrollIntoView({ block: "nearest" }); }
+  if (/^[1-4]$/.test(e.key) && canGo(+e.key)) { go(+e.key); $("p" + e.key).querySelector("h2").scrollIntoView({ block: "nearest" }); }
   if (e.key === "h" || e.key === "H" || e.key === "0") { go(0); $("p0").querySelector("h2").scrollIntoView({ block: "nearest" }); }
 });
 
 /* ================= start ================= */
 $("paste").value = S.text || ""; $("major").value = S.major || ""; $("fixBox").hidden = !S.resume;
-{ const m = location.hash.match(/^#step-([1-5])$/), want = location.hash === "#home" ? 0 : m ? +m[1] : S.resume ? 0 : 1; go(canGo(want) ? want : S.resume ? 0 : 1, { replace: true }); }
+{ const m = location.hash.match(/^#step-([1-4])$/), want = location.hash === "#home" ? 0 : m ? +m[1] : S.resume ? 0 : 1; go(canGo(want) ? want : S.resume ? 0 : 1, { replace: true }); }
 renderAccount();
 (async () => {
   if (/YOUR-SUBDOMAIN/.test(API_BASE)) { setMsg(ERR.not_configured, true); return; }

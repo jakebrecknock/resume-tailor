@@ -10,7 +10,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - name: Unit tests (LaTeX builder, checks, rules, website themes, CSP hashes)
+      - name: Unit tests (LaTeX builder, checks, rules, compare, prompt rules)
         run: node --test tests/unit.test.mjs
       - name: Worker code parses
-        run: node --check worker/src/index.js && node --check worker/src/auth.js && node --check worker/src/sites.js && node --check worker/src/admin.js
+        run: node --check worker/src/index.js && node --check worker/src/auth.js && node --check worker/src/admin.js

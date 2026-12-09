@@ -9,7 +9,7 @@
   <link rel="preload" href="fonts/big-shoulders-display-latin-900-normal.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="fonts/ibm-plex-mono-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 32 32%27%3E%3Crect width=%2732%27 height=%2732%27 fill=%27%23DE6F6F%27/%3E%3Ctext x=%2716%27 y=%2723%27 font-family=%27monospace%27 font-weight=%27700%27 font-size=%2716%27 text-anchor=%27middle%27 fill=%27%231A1D20%27%3ERT%3C/text%3E%3C/svg%3E">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://cdnjs.cloudflare.com 'sha256-yMBgbQ7iYzaDwL7bRpjquwRLnyJ+vY9hBt0weIgMo/o=' 'sha256-oW8zRtUVHyAy7B9qGZIc0kMqtX887uEQQb2lDXBdRIE=' 'sha256-w6Vp/IttuHvLpjc/G+Bnv0SD8OnFpF5wP+599oxOhwE=' 'sha256-PLM7TFoiwsrT/djBPT01dBXJYZMzwcJV6jWcdheCuFs=' 'sha256-g2PhnpnMgin7rfJeGAX2Z17qtmxP8Wmy3KCSy9RKU+o='; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob:; connect-src 'self' https://*.workers.dev https://*.jakebrecknock.com http://127.0.0.1:8787 http://localhost:8787; frame-src 'self' blob:; worker-src 'self' blob:; base-uri 'self'; form-action 'self'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://cdnjs.cloudflare.com; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob:; connect-src 'self' https://*.workers.dev https://*.jakebrecknock.com http://127.0.0.1:8787 http://localhost:8787; frame-src 'self' blob:; worker-src 'self' blob:; base-uri 'self'; form-action 'self'">
   <link rel="stylesheet" href="styles.css">
   <script src="theme.js"></script>
 </head>
@@ -29,7 +29,7 @@
     <nav class="rail" aria-label="Steps">
       <ol id="steps"></ol>
       <div class="rail-foot">
-        <p>Keys <kbd>1</kbd>–<kbd>5</kbd> switch steps, <kbd>H</kbd> goes home.</p>
+        <p>Keys <kbd>1</kbd>–<kbd>4</kbd> switch steps, <kbd>H</kbd> goes home.</p>
         <p>Job postings are never stored on this site's server. If you sign in, your record and the resumes you make are remembered so the tool can build on them; you can turn that off. Claude's maker, Anthropic, deletes what it receives within 30 days.</p>
         <p><a href="privacy.html">Privacy</a> &nbsp; <a href="terms.html">Terms</a></p>
         <button class="linkish" id="clearAll" type="button">Clear this browser's data</button>
@@ -157,31 +157,11 @@
           <div id="resOut"></div>
         </section>
 
-        <section class="panel" id="p5" aria-labelledby="h5" hidden>
-          <div class="sec-head"><h2 tabindex="-1" id="h5">Your website</h2><span class="sec-path">~/tailor/5</span></div>
-          <p class="hint">A one-page personal site written from your record, with the same no-invention rules. Published sites live at their own link and update by themselves whenever your record changes.</p>
-          <label class="f" for="siteFocus">What should the site help with? (optional)</label>
-          <input type="text" id="siteFocus" placeholder="e.g. summer internships in product design">
-          <div class="row"><button class="btn btn-solid" id="makeSite" type="button">Write my site</button><button class="btn" id="stop5" type="button" hidden>Stop</button></div>
-          <p class="status" id="s5" role="status"></p>
-          <div id="siteDesign" hidden>
-            <fieldset class="themes" id="themes"><legend class="f">Theme</legend></fieldset>
-            <fieldset class="pal" id="palettes"><legend class="f">Colors</legend></fieldset>
-            <fieldset class="pal" id="shows"><legend class="f">Show on my site</legend></fieldset>
-            <p class="dim small">Published sites are public, so your phone number is off unless you turn it on.</p>
-          </div>
-          <div id="siteOut"></div>
-        </section>
-
         <aside class="proof" aria-label="Resume preview">
           <div class="proof-bar"><span class="proof-title" id="sheetLabel">Preview</span><span id="fit"></span></div>
           <div class="proof-bed">
             <div class="sheet" id="sheet"><div class="empty">Your resume prints here once Claude reads it.</div></div>
             <div class="pdfv" id="pdfv" hidden></div>
-            <div class="sitebox" id="sitebox" hidden>
-              <div class="site-bar"><div class="seg" role="group" aria-label="Preview size"><button type="button" class="seg-b" data-size="desktop" aria-pressed="true">Computer</button><button type="button" class="seg-b" data-size="phone" aria-pressed="false">Phone</button></div><button type="button" class="seg-b" id="siteFull">Open full size</button></div>
-              <div class="site-stage" id="siteStage"><iframe class="sitev" id="sitev" title="Website preview" sandbox="allow-scripts"></iframe></div>
-            </div>
           </div>
         </aside>
       </div>

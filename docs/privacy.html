@@ -45,8 +45,6 @@
       <dd>To notice when something breaks, we count events per day, such as "a PDF failed to compile" or "a resume was tailored". These counts hold no names, accounts, IP addresses or content. If something fails in your browser, it sends only the type of failure.</dd>
       <dt>What we don't store</dt>
       <dd>Your uploaded PDF file, the job postings you paste and generated PDFs pass through the server and aren't saved. If you're signed out, or "Remember my profile" is off, gap reports and tailored resumes aren't saved on the server either; they stay in your browser. The server doesn't log what you send.</dd>
-      <dt>Your website (if you make one)</dt>
-      <dd>When you're signed in, we save your website's settings: its theme, colors, the text Claude wrote for it, and which contact details to show. If you publish it, it's public: anyone with the link can see your name, the site text, the experience in your record and the contact details you chose to show (your phone number is hidden unless you turn it on). A published site is rebuilt from your saved record each time someone visits, which is how it stays up to date. You can unpublish it at any time.</dd>
       <dt>In your browser</dt>
       <dd>Your progress, verified skills, answers and sign-in token are saved in your browser's local storage so you can pick up where you left off. "Clear my data" and "Sign out" remove them.</dd>
     </dl>
@@ -54,13 +52,13 @@
     <h2>Who else handles your information</h2>
     <dl class="doc-dl">
       <dt>Anthropic (Claude)</dt>
-      <dd>Your resume text, profile, answers and the job posting are sent to Anthropic's API to read, compare and rewrite your resume, or to draft your website. Under Anthropic's policy for API customers, these inputs and outputs are deleted from their systems within 30 days, except when they must be kept longer to enforce Anthropic's Usage Policy or to comply with the law. Anthropic doesn't use API data to train its models.</dd>
+      <dd>Your resume text, profile, answers and the job posting are sent to Anthropic's API to read, compare and rewrite your resume. Under Anthropic's policy for API customers, these inputs and outputs are deleted from their systems within 30 days, except when they must be kept longer to enforce Anthropic's Usage Policy or to comply with the law. Anthropic doesn't use API data to train its models.</dd>
       <dt>TeXLive.net</dt>
       <dd>To make your PDF, your resume (as a LaTeX file) is sent to TeXLive.net, a free LaTeX service run by members of the LaTeX community. It has its own privacy policy.</dd>
       <dt>Cloudflare</dt>
       <dd>Runs the server and the accounts database.</dd>
       <dt>GitHub Pages and cdnjs</dt>
-      <dd>Serve this page and the PDF-reading library. Like any website host, they can see your IP address when your browser loads files from them.</dd>
+      <dd>Serve this page and the PDF-reading library. Like any web host, they can see your IP address when your browser loads files from them.</dd>
       <dt>Resend</dt>
       <dd>Delivers sign-in code emails. It receives your email address and the email itself.</dd>
       <dt>Google or GitHub</dt>
@@ -71,9 +69,9 @@
     <h2>Your choices</h2>
     <ul>
       <li><b>Download your data:</b> Account, then "Download my data", gives you everything we hold about you as a file.</li>
-      <li><b>Delete your account:</b> Account, then "Delete my account", immediately removes your account, usage records, stored profile and website, and signs you out everywhere.</li>
-      <li><b>Stop remembering your profile:</b> turn off "Remember my profile"; your stored profile is deleted and your website is taken down.</li>
-      <li><b>Take your website down:</b> press "Unpublish" on the website step.</li>
+      <li><b>Delete your account:</b> Account, then "Delete my account", immediately removes your account, usage records, stored profile and saved resumes, and signs you out everywhere.</li>
+      <li><b>Stop remembering your profile:</b> turn off "Remember my profile"; your stored profile and saved resumes are deleted.</li>
+      <li><b>Delete a saved resume:</b> on Home, press "Delete" next to it.</li>
       <li><b>Clear this browser:</b> "Clear my data" removes everything stored in your browser.</li>
     </ul>
     <p>Anything already sent to Anthropic or TeXLive.net follows their retention rules described above.</p>

@@ -57,7 +57,7 @@ with sync_playwright() as p:
 
     # A fresh visitor can only use step 1.
     dis = pg.evaluate("[...document.querySelectorAll('#steps button')].map(b => b.disabled)")
-    ok("only Home and step 1 are open before a resume is read", dis == [False, False, True, True, True, True], dis)
+    ok("only Home and step 1 are open before a resume is read", dis == [False, False, True, True, True], dis)
     ok("JB-27 is gone from the top bar", "JB" not in pg.inner_text(".statusbar"))
     ok("a new visitor starts on step 1", pg.is_visible("#p1"))
     pg.click("#homeLink"); ok("'Resume Tailor' in the top bar goes home", pg.is_visible("#p0") and pg.url.endswith("#home"))
@@ -125,8 +125,9 @@ with sync_playwright() as p:
     pg.click("#cmpBtn"); ok("Compare opens", pg.is_visible("#cmp"))
     pg.keyboard.press("2"); ok("shortcuts are off while Compare is open", pg.is_visible("#p4"))
     pg.click("#cmpClose"); ok("Compare closes with its button", not pg.is_visible("#cmp"))
-    pg.click('[data-go="5"]'); ok("step 5 opens from the rail", pg.is_visible("#p5"))
-    pg.go_back(); pg.wait_for_timeout(200); ok("Back from step 5 returns to the result", pg.is_visible("#p4"))
+    pg.click('[data-go="0"]'); ok("Home opens from the rail", pg.is_visible("#p0"))
+    pg.go_back(); pg.wait_for_timeout(200); ok("Back from Home returns to the result", pg.is_visible("#p4"))
+    ok("there is no website step", pg.locator('[data-go="5"]').count() == 0 and pg.locator("#p5").count() == 0)
 
     # Clearing asks twice and then really clears.
     pg.click("#clearAll"); ok("clear asks for a second press", "Press again" in pg.inner_text("#clearAll") and pg.is_visible("#p4"))

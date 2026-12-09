@@ -18,7 +18,6 @@ const FIX = {
   "Write the strongest true": { resume: LONG, changes: [{ change: "Moved Northfield first.", why: "Most relevant." }], cut: [], suggestions: [{ item: "Statistical process control", why: "The posting is about production quality.", how: "If your log script tracked control limits, add it to the Northfield bullet." }, { item: "Lean manufacturing coursework", why: "Lean is named twice.", how: "Add the course under Education if you took one." }] },
   "Here is a tailored one-page resume": { resume: { ...R, sections: R.sections.map(s => s.kind === "skills" ? { ...s, rows: [{ ...s.rows[0], items: [...s.rows[0].items, "Statistical process control"] }, ...s.rows.slice(1)] } : s) }, changes: [{ change: "Added statistical process control to Skills.", why: "You confirmed it." }], cut: [] },
   "This resume runs": { resume: R, cut: ["Repeated bullets"] },
-  "Write the text for a one-page personal website": { theme: "blueprint", palette: "white", why: "Your record is mostly engineering and hands-on builds.", headline: "Mechanical engineering student who builds and measures things", about: "I study mechanical engineering at Lakeside University. I like turning messy data into fixes.", highlights: [{ title: "Solar Cart", subtitle: "Team Lead", date: "Spring 2026", blurb: "Led a team of 4 to design a solar-powered cart." }], skills: [{ label: "Tools", items: ["Python", "SolidWorks"] }] }
 };
 const log = m => fs.appendFileSync(path.join(here, "calls.log"), m + "\n");
 http.createServer((req, res) => {

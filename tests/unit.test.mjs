@@ -108,32 +108,11 @@ test("bank entries can be added; invented ones still can't", () => {
   assert.ok(!f.some(x => x.level === "error"), "bank words count as the student's own: " + JSON.stringify(f));
 });
 
-import { buildSite, THEMES } from "../docs/site.js";
-import { hashes } from "./csp-hashes.mjs";
-
-test("every website theme and palette builds, escapes user text, and has no outside resources", () => {
-  const evil = clone(R);
-  evil.name = 'Alex <script>alert(1)</script> "Rivera"';
-  evil.sections[1].entries[0].bullets.push('<img src=x onerror=alert(1)> & stuff');
-  evil.contact.push({ kind: "website", text: "javascript:alert(1)", url: "javascript:alert(1)" });
-  const copy = { headline: "Mechanical engineering student", about: "I build <b>things</b>.", highlights: [{ title: "Solar Cart", blurb: "Led a team of 4." }] };
-  const bank = [{ kind: "projects", heading: "Wind Tunnel Rig", subheading: "Builder", date: "Fall 2025", bullets: ["Built a wind tunnel"] }];
-  for (const [id, t] of Object.entries(THEMES)) for (const pal of Object.keys(t.palettes)) {
-    const html = buildSite(evil, copy, id, pal, { bank, show: { phone: false } });
-    assert.ok(html.startsWith("<!DOCTYPE html>"), id);
-    assert.ok(!html.includes("<script>alert(1)"), id + " escapes name");
-    assert.ok(!html.includes("<img src=x"), id + " escapes bullets");
-    assert.ok(!/href="javascript:/i.test(html), id + " blocks javascript: links");
-    assert.ok(!/(src|href)="https?:\/\/(?!github\.com\/alexrivera)/.test(html.replace(/href="https:\/\/[^"]*"/g, m => m.includes("javascript") ? m : 'href="ok"')), id + " loads nothing from outside");
-    assert.ok(!html.includes("(555) 010-2030"), id + " hides the phone number when asked");
-    assert.ok(html.includes("Wind Tunnel Rig"), id + " includes experience from the record");
-    assert.ok(!/text-transform:\s*uppercase/.test(html), id + " avoids all-caps labels");
-  }
-});
-
-test("tool page CSP allows exactly the theme scripts", () => {
+test("the tool page runs only its own scripts and has no website step", () => {
   const page = fs.readFileSync(path.join(here, "..", "docs", "index.html"), "utf8");
-  for (const hsh of hashes) assert.ok(page.includes(hsh), "missing " + hsh + " (run node tests/csp-hashes.mjs --write)");
+  assert.match(page, /script-src 'self' https:\/\/cdnjs\.cloudflare\.com;/);
+  assert.ok(!/website|personal site/i.test(page.replace(/Jake Brecknock's site/g, "")), "no website feature on the page");
+  assert.ok(!("site" in TASKS), "no website prompt");
 });
 
 test("gap: items Claude calls missing but that are in the record move to matched", () => {

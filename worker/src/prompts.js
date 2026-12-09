@@ -163,44 +163,6 @@ ${str(d.job || "", 30000)}
 Resume (JSON):
 ${J(obj(d.resume, 60000))}`
   },
-  site: {
-    maxTokens: 12000, effort: "medium",
-    build: d => `Write the text for a one-page personal website for this student, using only their record below, and pick the design theme that fits them best.
-
-Writing rules:
-- Never invent anything. Every sentence must trace to the record; use numbers only if they appear in it.
-- Plain, specific words in first person, the way the student would say it to a recruiter. Name real things they did instead of describing themselves.
-- No filler or slogans ("passionate", "driven", "results-oriented", "dynamic", "innovative", "lifelong learner"), no exclamation marks, no emoji.
-- Sentence case. Don't put single words in bold or quotes for emphasis.
-${d.focus ? "- They want the site to support: " + str(d.focus, 200) + ". Lead with what's most relevant to that.\n" : ""}
-Themes (pick the one whose idea suits the student's field and record, not a default):
-- "transit": their path as a transit line; works for anyone with several roles over time.
-- "blueprint": a technical drawing sheet; suits engineering, architecture, physical science, hardware.
-- "cards": a library card-catalog drawer; suits humanities, education, writing, research, library and museum work.
-- "notebook": a field notebook with tabs; suits biology, environmental science, health, field and lab work.
-- "years": big year numerals and a time slider; suits business, economics, communications, or a record that spans several years.
-
-Reply with only JSON:
-{"theme": "transit"|"blueprint"|"cards"|"notebook"|"years",
- "palette": string (for transit: "red"|"blue"|"green"; blueprint: "blue"|"white"|"graphite"; cards: "oak"|"slate"|"sage"; notebook: "moss"|"sea"|"plum"; years: "teal"|"yellow"|"violet"),
- "why": string (one sentence: why this theme fits them),
- "headline": string (one line, under 80 characters, what they study or do),
- "about": string (2 or 3 sentences),
- "highlights": [{"title": string (copied from an entry heading), "subtitle": string (copied from its subheading), "date": string (copied), "blurb": string (one or two sentences on what they did and why it mattered, in different words from that entry's bullets, which are shown below it)}] (3 to 6, strongest first),
- "skills": [{"label": string, "items": [string]}] (only skills in the record)}
-
-Resume (JSON):
-${J(obj(d.resume, 60000))}
-
-Experience bank (JSON):
-${J(obj(d.bank || [], 30000))}
-
-Verified skills:
-${J(obj(d.verified, 20000))}
-
-Confirmed details:
-${J(obj(d.facts || [], 20000))}`
-  },
   trim: {
     maxTokens: 16000, effort: "low",
     build: d => `This resume runs past one page (about ${num(d.over, 5)} lines too long${d.pages > 1 ? ", it compiled to " + num(d.pages, 2) + " pages" : ""}). Cut the weakest, least relevant bullets (or shorten long ones) until it fits. Do not add or reword anything else, and keep every entry's heading, subheading, date and location unchanged.

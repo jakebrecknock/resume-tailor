@@ -1,4 +1,4 @@
-"""End-to-end run of the whole site against local mocks.
+"""End-to-end run of the whole tool against local mocks.
 Start first: node tests/e2e/mocks.mjs ; cd docs && python3 -m http.server 8000 ; cd worker && npx wrangler dev --port 8787
 (copy tests/e2e/dev.vars.example to worker/.dev.vars and run `npx wrangler d1 migrations apply resume-tailor --local` once).
 Run: python3 tests/e2e/e2e.py   (set PDFJS_DIR to a local pdfjs-dist/build folder if cdnjs is unreachable)"""
@@ -183,57 +183,7 @@ with sync_playwright() as p:
     pg.keyboard.press("3"); pg.click("#tailor"); wait_status(pg, "s3", "You've used this month")
     ok("monthly limit enforced with reset date", "reset on" in pg.inner_text("#s3"), pg.inner_text("#s3"))
 
-    # Step 5: website
-    import subprocess, urllib.request, urllib.error, time as _t
-    def d1(sql):
-        subprocess.run(["npx", "wrangler", "d1", "execute", "resume-tailor", "--local", "--command", sql], cwd=os.path.join(HERE, "..", "..", "worker"), capture_output=True, check=True)
-    def fetch(url):
-        try:
-            with urllib.request.urlopen(url) as r: return r.status, r.read().decode(), dict(r.headers)
-        except urllib.error.HTTPError as e: return e.code, e.read().decode(), dict(e.headers)
-    pg.click('[data-go="5"]'); pg.fill("#siteFocus", "manufacturing internships"); pg.click("#makeSite")
-    wait_status(pg, "s5", "Your site is ready")
-    fr = pg.frame_locator("#sitev")
-    ok("website preview renders with Claude's theme pick", "Alex J. Rivera" in fr.locator("h1").inner_text() and pg.is_checked('input[name="theme"][value="blueprint"]'))
-    fr.locator(".spec button").first.click(); _t.sleep(0.3)
-    ok("blueprint interaction works in preview (skill filter)", "used in" in fr.locator("#sel").inner_text(), fr.locator("#sel").inner_text())
-    pg.check('input[name="theme"][value="transit"]'); _t.sleep(0.4)
-    fr = pg.frame_locator("#sitev"); fr.locator(".stop > button").nth(1).click(); _t.sleep(0.2)
-    ok("transit interaction works in preview (open a stop)", fr.locator(".stop > button").nth(1).get_attribute("aria-expanded") == "true")
-    for th in ["cards", "notebook", "years"]:
-        pg.check('input[name="theme"][value="' + th + '"]'); _t.sleep(0.3)
-        ok("theme " + th + " renders", "Alex J. Rivera" in pg.frame_locator("#sitev").locator("h1").inner_text())
-    pg.frame_locator("#sitev").locator("#yr").fill("2025"); _t.sleep(0.2)
-    ok("years slider filters by year", "2025" in pg.frame_locator("#sitev").locator("#cnt").inner_text())
-    ok("phone hidden on the site by default", "(555) 010-2030" not in pg.frame_locator("#sitev").locator("body").inner_text())
-    pg.click('#sitebox [data-size="desktop"]'); _t.sleep(0.2)
-    ok("preview can show the site at computer width", pg.evaluate("document.getElementById('sitev').style.width") == "1280px" and pg.frame_locator("#sitev").locator("body").evaluate("b => innerWidth") == 1280)
-    pg.click('#sitebox [data-size="phone"]'); _t.sleep(0.2)
-    ok("preview can show the site at phone width", pg.frame_locator("#sitev").locator("body").evaluate("b => innerWidth") == 390)
-    box = pg.evaluate("(() => { const s = document.getElementById('siteStage').getBoundingClientRect(), f = document.getElementById('sitev').getBoundingClientRect(); return [s.left, s.right, f.left, f.right]; })()")
-    ok("scaled preview fits inside its column", box[2] >= box[0] - 1 and box[3] <= box[1] + 1, box)
-    with pg.context.expect_page() as newp: pg.click("#siteFull")
-    full = newp.value; full.wait_for_load_state()
-    ok("Open full size shows the whole site in a new tab", "Alex J. Rivera" in full.locator("h1").inner_text()); full.close()
-    ok("not subscribed: price shown, no publish", "$5 a year" in pg.inner_text("#siteOut") and pg.locator("#pubSite").count() == 0)
-    pg.screenshot(path=os.path.join(HERE, "shot_site.png"))
-
-    # Subscribe (by hand, as payments aren't built), publish, and check the live site updates with the record.
-    d1("UPDATE users SET site_until = " + str(int(_t.time() * 1000) + 365 * 86400000))
-    pg.click('[data-go="4"]'); pg.click('[data-go="5"]'); pg.wait_for_selector("#pubSite", timeout=10000)
-    pg.check('input[name="theme"][value="transit"]'); _t.sleep(0.3)
-    pg.click("#pubSite"); pg.wait_for_selector(".siteurl", timeout=10000)
-    url = pg.get_attribute(".siteurl", "href")
-    code, html, hdrs = fetch(url)
-    ok("published site is live at its link with a strict CSP", code == 200 and "Alex J. Rivera" in html and "script-src 'sha256-" in hdrs.get("Content-Security-Policy", ""), url)
-    pg.click('[data-go="2"]'); pg.click("#bankForm summary"); pg.fill("#bkHead", "Robotics Club"); pg.fill("#bkSub", "Member"); pg.fill("#bkDate", "2025"); pg.fill("#bkFacts", "Built a line-following robot"); pg.click("#bkAdd"); _t.sleep(1.6)
-    ok("live site updates when the record changes", "Robotics Club" in fetch(url)[1])
-    d1("UPDATE users SET site_until = 1")
-    pg.fill("#bkHead", "Chess Club") if pg.is_visible("#bkHead") else (pg.click("#bankForm summary"), pg.fill("#bkHead", "Chess Club"))
-    pg.fill("#bkFacts", "Organized weekly games"); pg.click("#bkAdd"); _t.sleep(1.6)
-    body = fetch(url)[1]
-    ok("after a lapse the site stays up but stops updating", "Robotics Club" in body and "Chess Club" not in body)
-    d1("UPDATE users SET site_until = " + str(int(_t.time() * 1000) + 365 * 86400000))
+    import urllib.request, urllib.error, time as _t
 
     # Export includes the remembered profile.
     pg.wait_for_timeout(1200)  # let the debounced profile save finish
@@ -263,7 +213,6 @@ with sync_playwright() as p:
     pg2.click("#acctBtn"); pg2.uncheck("#cloudSave"); pg2.wait_for_timeout(500)
     with pg2.expect_download() as d: pg2.click("#exportBtn")
     exp = json.load(open(d.value.path())); ok("turning off remember deletes saved profile and resumes", exp["profile"] is None and exp["savedResumes"] == [])
-    ok("turning off remember takes the site down", fetch(url)[0] == 404)
     pg2.click("#deleteBtn"); pg2.click("#deleteBtn"); wait_js(pg2, "document.getElementById('acctBtn').textContent === 'Sign in'")
     ok("account deleted and signed out", True)
     pg.reload(); pg.wait_for_timeout(800)
@@ -306,8 +255,11 @@ with sync_playwright() as p:
     ok("admin overview shows anonymous counts", "tailor" in ev and "quota_exceeded" in ev, ev[:300])
     ok("admin lists people", "admin@example.com" in pg3.inner_text("#users"))
     ok("one account, not two, for the same email", pg3.inner_text("#users").lower().count("admin@example.com") == 1, pg3.inner_text("#users")[:300])
-    pg3.click("button[data-act='grant_site']"); _t.sleep(0.8)
-    ok("admin can grant a site subscription", "Subscribed to" in pg3.inner_text("#users"))
+    before = pg3.locator("#users .person").first.locator("button[data-act='plan']").inner_text()
+    pg3.locator("#users .person").first.locator("button[data-act='plan']").click(); _t.sleep(0.8)
+    after = pg3.locator("#users .person").first.locator("button[data-act='plan']").inner_text()
+    ok("admin can change a plan", before != after and {before, after} == {"Make free", "Make unlimited"}, (before, after))
+    ok("admin shows saved resumes, not websites", "Saved resumes" in pg3.inner_text("#tiles") and "site" not in pg3.inner_text("#tiles").lower())
     pg3.click("button[data-act='delete']"); pg3.click("button[data-act='delete']"); _t.sleep(0.6)
     ok("admin can't delete their own account", "can't delete your own" in pg3.inner_text("#sbMsg"))
     b.close()

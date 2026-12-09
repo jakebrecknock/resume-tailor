@@ -6,7 +6,7 @@ name: Deploy Worker
 on:
   push:
     branches: [main]
-    paths: ["worker/**", "docs/latex.js", "docs/site.js"]
+    paths: ["worker/**", "docs/latex.js"]
   workflow_dispatch:
 jobs:
   deploy:

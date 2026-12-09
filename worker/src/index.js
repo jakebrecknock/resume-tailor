@@ -1,14 +1,13 @@
 // Resume Tailor API.
-// - Accounts: sign-in with Google/GitHub, bearer sessions, export and delete.
+// - Accounts: sign-in by email code or with Google/GitHub, bearer sessions, export and delete.
+// - Record and saved resumes: kept on the account while "Remember my profile" is on.
 // - Claude: streams answers for fixed tasks (prompts live in prompts.js), with per-user limits.
 // - PDF: builds the .tex from resume JSON and compiles it.
-// Nothing a visitor sends is logged. Resume and job text are never stored unless the user
-// turns on "Save to my account", which keeps only their resume JSON and verified skills.
+// Nothing a visitor sends is logged, and job postings are never stored.
 import { SYSTEM, TASKS } from "./prompts.js";
 import { buildTex } from "../../docs/latex.js";
 import { startLogin, finishLogin, exchangeCode, currentUser, logout, providers, isAdmin, emailLoginOn, emailStart, emailVerify } from "./auth.js";
 import { count, clientEvent, adminApi } from "./admin.js";
-import { servePublic, getSite, saveSite, refreshSnapshot, siteActive } from "./sites.js";
 
 const MAX_BODY = 250_000;
 const DAY = 24 * 3600 * 1000;
@@ -34,9 +33,6 @@ export default {
     // Browser navigations for sign-in (no Origin header on these).
     if (path === "/auth/login" && request.method === "GET") return env.DB ? startLogin(env, url, allowed) : new Response("Accounts aren't set up yet.", { status: 503 });
     if (path === "/auth/callback" && request.method === "GET") return finishLogin(env, url);
-    // Public personal sites (no Origin header; anyone can view).
-    const sm = path.match(/^\/s\/([a-z0-9-]{1,60})\/?$/);
-    if (sm && request.method === "GET") return env.DB ? servePublic(env, sm[1]) : new Response("Not found", { status: 404 });
 
     if (path === "/api/health") return json(200, {
       ok: true, claude: !!env.ANTHROPIC_API_KEY, accounts: !!env.DB,
@@ -80,12 +76,11 @@ export default {
       if (path === "/api/me" && request.method === "PATCH") {
         const on = body.cloudSave ? 1 : 0;
         await env.DB.prepare("UPDATE users SET cloud_save = ? WHERE id = ?").bind(on, user.id).run();
-        // Without a saved record a live site can't be built, so turning this off also takes the site down.
-        if (!on) { await env.DB.prepare("DELETE FROM user_data WHERE user_id = ?").bind(user.id).run(); await env.DB.prepare("DELETE FROM saved_resumes WHERE user_id = ?").bind(user.id).run(); await env.DB.prepare("UPDATE sites SET published = 0, frozen_html = '' WHERE user_id = ?").bind(user.id).run(); }
+        if (!on) { await env.DB.prepare("DELETE FROM user_data WHERE user_id = ?").bind(user.id).run(); await env.DB.prepare("DELETE FROM saved_resumes WHERE user_id = ?").bind(user.id).run(); }
         return json(200, await describe(env, { ...user, cloud_save: on }));
       }
       if (path === "/api/me" && request.method === "DELETE") {
-        for (const t of ["sites", "user_data", "saved_resumes", "usage", "sessions", "login_codes", "identities"]) await env.DB.prepare("DELETE FROM " + t + " WHERE user_id = ?").bind(user.id).run();
+        for (const t of ["user_data", "saved_resumes", "usage", "sessions", "login_codes", "identities"]) await env.DB.prepare("DELETE FROM " + t + " WHERE user_id = ?").bind(user.id).run();
         await env.DB.prepare("DELETE FROM email_codes WHERE email = ?").bind((user.email || "").toLowerCase()).run();
         await env.DB.prepare("DELETE FROM users WHERE id = ?").bind(user.id).run();
         return json(200, { ok: true });
@@ -105,7 +100,6 @@ export default {
         const now = Date.now();
         await env.DB.prepare("INSERT INTO user_data (user_id, verified, resume, bank, facts, updated_at) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(user_id) DO UPDATE SET verified = excluded.verified, resume = excluded.resume, bank = excluded.bank, facts = excluded.facts, updated_at = excluded.updated_at")
           .bind(user.id, verified, resume, bank, facts, now).run();
-        await refreshSnapshot(env, user);
         return json(200, { ok: true, updatedAt: now });
       }
       // ----- resumes the person has made (job postings are never stored) -----
@@ -131,17 +125,13 @@ export default {
         await env.DB.prepare("DELETE FROM saved_resumes WHERE user_id = ? AND id = ?").bind(user.id, rm[1]).run();
         return json(200, { ok: true });
       }
-      if (path === "/api/me/site" && request.method === "GET") return json(200, await getSite(env, user, url.origin));
-      if (path === "/api/me/site" && request.method === "PUT") { const r = await saveSite(env, user, body, url.origin); return json(r.status || 200, r); }
       if (path === "/api/me/export" && request.method === "GET") {
         const d = await env.DB.prepare("SELECT verified, resume, bank, facts, updated_at FROM user_data WHERE user_id = ?").bind(user.id).first();
         const u = await env.DB.prepare("SELECT task, created_at FROM usage WHERE user_id = ? ORDER BY created_at").bind(user.id).all();
-        const site = await getSite(env, user, url.origin);
         const saved = await env.DB.prepare("SELECT data FROM saved_resumes WHERE user_id = ? ORDER BY updated_at DESC").bind(user.id).all();
         return json(200, {
           exportedAt: new Date().toISOString(),
-          account: { provider: user.provider, email: user.email, name: user.name, plan: user.plan, rememberProfile: !!user.cloud_save, siteSubscriptionUntil: site.until, createdAt: new Date(user.created_at).toISOString() },
-          website: site.site,
+          account: { provider: user.provider, email: user.email, name: user.name, plan: user.plan, rememberProfile: !!user.cloud_save, createdAt: new Date(user.created_at).toISOString() },
           profile: d ? { verified: JSON.parse(d.verified), resume: JSON.parse(d.resume), experienceBank: JSON.parse(d.bank), confirmedDetails: JSON.parse(d.facts), updatedAt: new Date(d.updated_at).toISOString() } : null,
           savedResumes: (saved.results || []).map(x => JSON.parse(x.data)),
           usage: (u.results || []).map(r => ({ task: r.task, at: new Date(r.created_at).toISOString() }))
@@ -188,8 +178,7 @@ async function describe(env, user) {
   const ids = await env.DB.prepare("SELECT provider FROM identities WHERE user_id = ? ORDER BY created_at").bind(user.id).all();
   const methods = [...new Set((ids.results || []).map(r => r.provider))];
   return {
-    user: { email: user.email, name: user.name, provider: user.provider, methods: methods.length ? methods : [user.provider], plan: user.plan, cloudSave: !!user.cloud_save, siteActive: siteActive(user), admin: isAdmin(env, user.email) },
-    sitePrice: env.SITE_PRICE || "$5 a year",
+    user: { email: user.email, name: user.name, provider: user.provider, methods: methods.length ? methods : [user.provider], plan: user.plan, cloudSave: !!user.cloud_save, admin: isAdmin(env, user.email) },
     usage: { used: runs, limit: user.plan === "unlimited" ? null : int(env.FREE_RUNS_PER_MONTH, 20), resetsAt: new Date(nextMonth()).toISOString() }
   };
 }
