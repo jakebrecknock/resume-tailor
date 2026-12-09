@@ -194,7 +194,7 @@ async function claude(body, env, user, cors, json) {
     upstream = await fetch((env.ANTHROPIC_BASE_URL || "https://api.anthropic.com") + "/v1/messages", {
       method: "POST",
       headers: { "x-api-key": env.ANTHROPIC_API_KEY, "anthropic-version": "2023-06-01", "content-type": "application/json" },
-      body: JSON.stringify({ model: env.MODEL || "claude-sonnet-5-5", max_tokens: task.maxTokens, stream: true, system: SYSTEM, messages: [{ role: "user", content: prompt }] })
+      body: JSON.stringify({ model: env.MODEL || "claude-sonnet-5-5", max_tokens: task.maxTokens, ...(task.effort ? { output_config: { effort: task.effort } } : {}), stream: true, system: SYSTEM, messages: [{ role: "user", content: prompt }] })
     });
   } catch { await refund(); await count(env, "error", "claude_unreachable"); return json(502, { error: "upstream_error" }); }
   if (!upstream.ok || !upstream.body) {

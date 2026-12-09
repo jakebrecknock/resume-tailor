@@ -16,9 +16,11 @@ const str = (v, max) => { if (typeof v !== "string") throw new Error("expected t
 const obj = (v, max) => { const s = J(v ?? null); if (s.length > max) throw new Error("data too large"); return v; };
 const num = (v, d) => (Number.isFinite(+v) ? Math.max(0, Math.min(200, +v)) : d);
 
+// maxTokens is a cap on thinking plus the answer (Claude Sonnet 5.5 thinks before answering);
+// you pay only for what's used. effort sets how much thinking each step gets.
 export const TASKS = {
   extract: {
-    maxTokens: 8000,
+    maxTokens: 16000, effort: "low",
     build: d => `Convert this resume into JSON. Copy every fact exactly as written: names, titles, employers, schools, dates, locations, numbers, bullet wording and spelling. Do not fix, improve, reword, merge, split or drop anything, and add nothing that is not in the text. The text came from a PDF, so rejoin words broken across lines and ignore page numbers and symbols used as bullet markers.
 
 Reply with only one JSON object of this shape:
@@ -32,7 +34,7 @@ ${str(d.text, 40000)}
 """`
   },
   fix: {
-    maxTokens: 8000,
+    maxTokens: 16000, effort: "low",
     build: d => `Here is a resume as JSON and a correction from its owner. Apply only the correction and keep everything else exactly the same. Never add anything the owner didn't state. Reply with only the corrected JSON object, same shape.
 
 Correction: ${str(d.note, 2000)}
@@ -41,12 +43,12 @@ JSON:
 ${J(obj(d.resume, 60000))}`
   },
   skills: {
-    maxTokens: 2000,
+    maxTokens: 6000, effort: "low",
     build: d => `List the tools, skills and keywords that internship and entry-level job postings for a student majoring in ${str(d.major || "their field", 200)} most often ask for. Use four groups: "Software", "Analysis methods", "Technical / hands-on", "Soft skills". Give 8 to 14 per group, most requested first, each a short name the way postings write it (e.g. "Python", "Oscilloscope", "Technical writing").
 Reply with only JSON: {"groups": [{"name": string, "skills": [string]}]}`
   },
   gap: {
-    maxTokens: 5000,
+    maxTokens: 16000, effort: "medium",
     build: d => `You compare a student's full record with a job posting and report gaps. Be honest: never treat something as matched unless the record shows it.
 
 The record is: their resume, experience they added that isn't on the resume (the experience bank), their verified skills, and details they've confirmed before.
@@ -83,7 +85,7 @@ ${str(d.job, 30000)}
 """`
   },
   tailor: {
-    maxTokens: 10000,
+    maxTokens: 24000, effort: "medium",
     build: d => {
       const g = obj(d.gap, 30000) || {};
       return `Write the strongest true one-page resume for this student and this job posting. This is not a light edit of their current resume: choose, order and write the content that best proves they fit the job, using only things they have actually done. Return the same JSON shape as the resume.
@@ -139,7 +141,7 @@ ${str(d.job, 30000)}
     }
   },
   site: {
-    maxTokens: 3000,
+    maxTokens: 8000, effort: "medium",
     build: d => `Write the text for a one-page personal website for this student, using only their record below, and pick the design theme that fits them best.
 
 Writing rules:
@@ -177,7 +179,7 @@ Confirmed details:
 ${J(obj(d.facts || [], 20000))}`
   },
   trim: {
-    maxTokens: 8000,
+    maxTokens: 16000, effort: "low",
     build: d => `This resume runs past one page (about ${num(d.over, 5)} lines too long${d.pages > 1 ? ", it compiled to " + num(d.pages, 2) + " pages" : ""}). Cut the weakest, least relevant bullets (or shorten long ones) until it fits. Do not add or reword anything else, and keep every entry's heading, subheading, date and location unchanged.
 Write the "resume" key first. Reply with only JSON: {"resume": <same shape>, "cut": [string]}
 

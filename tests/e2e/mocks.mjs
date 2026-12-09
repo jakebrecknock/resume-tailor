@@ -24,12 +24,17 @@ http.createServer((req, res) => {
   let b = ""; req.on("data", c => (b += c)); req.on("end", async () => {
     if (req.headers["x-api-key"] !== "test") { res.writeHead(401); return res.end("{}"); }
     const body = JSON.parse(b), p = body.messages[0].content, key = Object.keys(FIX).find(k => p.startsWith(k));
-    log("CLAUDE " + (key || "UNKNOWN:" + p.slice(0, 40)));
+    log("CLAUDE " + (key || "UNKNOWN:" + p.slice(0, 40)) + " max_tokens=" + body.max_tokens + " effort=" + (body.output_config && body.output_config.effort));
     const text = JSON.stringify(FIX[key] || {});
     res.writeHead(200, { "Content-Type": "text/event-stream" });
     const send = d => res.write("event: " + d.type + "\ndata: " + JSON.stringify(d) + "\n\n");
     send({ type: "message_start", message: {} });
-    for (let i = 0; i < text.length; i += 80) { send({ type: "content_block_delta", index: 0, delta: { type: "text_delta", text: text.slice(i, i + 80) } }); await new Promise(r => setTimeout(r, 6)); }
+    // Sonnet 5.5 thinks first: a thinking block (text omitted) comes before the answer.
+    send({ type: "content_block_start", index: 0, content_block: { type: "thinking", thinking: "" } });
+    send({ type: "content_block_delta", index: 0, delta: { type: "signature_delta", signature: "sig" } });
+    send({ type: "content_block_stop", index: 0 });
+    send({ type: "content_block_start", index: 1, content_block: { type: "text", text: "" } });
+    for (let i = 0; i < text.length; i += 80) { send({ type: "content_block_delta", index: 1, delta: { type: "text_delta", text: text.slice(i, i + 80) } }); await new Promise(r => setTimeout(r, 6)); }
     send({ type: "message_delta", delta: { stop_reason: "end_turn" } }); send({ type: "message_stop" }); res.end();
   });
 }).listen(9100);
