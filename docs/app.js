@@ -642,12 +642,12 @@ function renderGap() {
   const movedSet = new Set((S.gapMoved || []).map(m => m.item));
   const warn = checkGap(S.resume, { ...g, matched: (g.matched || []).filter(m => !movedSet.has(m.item)) }, S.bank, S.verified);
   $("gapOut").innerHTML = (g.role || g.company ? "<p><b>" + h([g.role, g.company].filter(Boolean).join(" at ")) + "</b></p>" : "") +
-    '<h3><span class="dot ok" aria-hidden="true"></span>Matched</h3>' + list(g.matched, m => "<li><b>" + h(m.item) + "</b>: " + h(m.where) + "</li>") +
+    '<section class="gsec"><h3><span class="dot ok" aria-hidden="true"></span>Matched</h3>' + list(g.matched, m => "<li><b>" + h(m.item) + "</b>: " + h(m.where) + "</li>") +
     ((S.gapMoved || []).length ? '<p class="dim small">Claude listed ' + h(S.gapMoved.map(m => m.item).join(", ")) + " as missing, but " + (S.gapMoved.length > 1 ? "they're" : "it's") + " in your record, so the tool moved " + (S.gapMoved.length > 1 ? "them" : "it") + " to matched.</p>" : "") +
-    findingsHTML(warn, "Double-check these matches") +
-    '<h3><span class="dot maybe" aria-hidden="true"></span>Possibly true: confirm each</h3>' + (qs || '<p class="dim small">None.</p>') +
-    '<h3><span class="dot miss" aria-hidden="true"></span>Missing: won\'t be added</h3>' + list(g.not_true, m => "<li><b>" + h(m.item) + "</b>. How to build it: " + h(m.how_to_build) + "</li>") +
-    (strong ? '<h3><span class="dot ink" aria-hidden="true"></span>Make it stronger</h3><p class="dim small">True specifics turn a good bullet into a strong one. Your answers are added to your record.</p>' + strong : "");
+    findingsHTML(warn, "Double-check these matches") + "</section>" +
+    '<section class="gsec gsec-ask"><h3><span class="dot maybe" aria-hidden="true"></span>Possibly true: confirm each</h3>' + (qs || '<p class="dim small">None.</p>') + "</section>" +
+    '<section class="gsec"><h3><span class="dot miss" aria-hidden="true"></span>Missing: won\'t be added</h3>' + list(g.not_true, m => "<li><b>" + h(m.item) + "</b>. How to build it: " + h(m.how_to_build) + "</li>") + "</section>" +
+    (strong ? '<section class="gsec"><h3><span class="dot ink" aria-hidden="true"></span>Make it stronger</h3><p class="dim small">True specifics turn a good bullet into a strong one. Your answers are added to your record.</p>' + strong + "</section>" : "");
   $("tailorRow").hidden = false; checkAnswers();
 }
 function checkAnswers() {
@@ -844,7 +844,7 @@ function applyTheme(t) {
   document.documentElement.dataset.theme = t;
   $("themeToggle").querySelector(".tt-label").textContent = t === "dark" ? "Light" : "Dark";
   $("themeToggle").setAttribute("aria-label", t === "dark" ? "Switch to light colors" : "Switch to dark colors");
-  const m = document.querySelector('meta[name="theme-color"]'); if (m) m.content = t === "dark" ? "#111614" : "#eef1ec";
+  const m = document.querySelector('meta[name="theme-color"]'); if (m) m.content = t === "dark" ? "#20242a" : "#ffffff";
   try { localStorage.setItem("rt-theme", t); } catch {}
 }
 applyTheme(document.documentElement.dataset.theme || "light");
