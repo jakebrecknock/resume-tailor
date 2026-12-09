@@ -1,0 +1,23 @@
+Alex Rivera
+alex.rivera@example.com | (555) 010-2030 | github.com/alexrivera
+EDUCATION
+Lakeside University Madison, WI
+B.S. in Mechanical Engineering, Minor in Data Science Expected May 2028
+GPA: 3.7/4.0; Dean's List (4 semesters)
+EXPERIENCE
+Northfield Manufacturing June 2026 - Aug 2026
+Engineering Intern Milwaukee, WI
+• Built a Python script to clean sensor logs from 12 production lines and flag down-
+time
+• Measured part tolerances with calipers and logged results in Excel for the quality team
+Campus Makerspace Sept 2025 - Present
+Lab Assistant Madison, WI
+• Trained 40+ students on 3D printers and the laser cutter
+• Maintained equipment and tracked repairs in a shared spreadsheet
+PROJECTS
+Solar Cart | Team Lead | SolidWorks, Arduino Spring 2026
+• Led a team of 4 to design a solar-powered utility cart in SolidWorks
+• Wired an Arduino speed controller and tested it on campus paths
+SKILLS
+Tools: Python, Excel, SolidWorks, Arduino, MATLAB
+Lab: Calipers, 3D printing, Laser cutting

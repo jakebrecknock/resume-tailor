@@ -1,0 +1,9 @@
+{"name":"Alex Rivera",
+ "contact":[{"kind":"email","text":"alex.rivera@example.com","url":"mailto:alex.rivera@example.com"},{"kind":"phone","text":"(555) 010-2030","url":""},{"kind":"github","text":"github.com/alexrivera","url":"https://github.com/alexrivera"}],
+ "sections":[
+  {"kind":"education","title":"Education","entries":[{"heading":"Lakeside University","subheading":"B.S. in Mechanical Engineering, Minor in Data Science","date":"Expected May 2028","location":"Madison, WI","bullets":["GPA: 3.7/4.0; Dean's List (4 semesters)"]}]},
+  {"kind":"experience","title":"Experience","entries":[
+    {"heading":"Northfield Manufacturing","subheading":"Engineering Intern","date":"June 2026 - Aug 2026","location":"Milwaukee, WI","bullets":["Built a Python script to clean sensor logs from 12 production lines and flag downtime","Measured part tolerances with calipers and logged results in Excel for the quality team"]},
+    {"heading":"Campus Makerspace","subheading":"Lab Assistant","date":"Sept 2025 - Present","location":"Madison, WI","bullets":["Trained 40+ students on 3D printers and the laser cutter","Maintained equipment and tracked repairs in a shared spreadsheet"]}]},
+  {"kind":"projects","title":"Projects","entries":[{"heading":"Solar Cart","subheading":"Team Lead","tools":"SolidWorks, Arduino","date":"Spring 2026","bullets":["Led a team of 4 to design a solar-powered utility cart in SolidWorks","Wired an Arduino speed controller and tested it on campus paths"]}]},
+  {"kind":"skills","title":"Skills","rows":[{"label":"Tools","items":["Python","Excel","SolidWorks","Arduino","MATLAB"]},{"label":"Lab","items":["Calipers","3D printing","Laser cutting"]}]}]}

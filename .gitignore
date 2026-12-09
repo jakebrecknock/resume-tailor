@@ -1,0 +1,5 @@
+node_modules/
+.dev.vars
+.wrangler/
+tests/e2e/calls.log
+tests/e2e/*.png

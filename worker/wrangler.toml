@@ -1,0 +1,45 @@
+name = "resume-tailor"
+main = "src/index.js"
+compatibility_date = "2026-11-01"
+
+[vars]
+# Sites allowed to call this API and to receive sign-ins (comma separated, no trailing slash).
+ALLOWED_ORIGINS = "https://jakebrecknock.com,https://www.jakebrecknock.com,https://jakebrecknock.github.io"
+MODEL = "claude-sonnet-5-5"
+COMPILE_URL = "https://texlive.net/cgi-bin/latexcgi"
+# Accounts and limits
+REQUIRE_LOGIN = "true"          # Claude and PDF need a signed-in user
+FREE_RUNS_PER_MONTH = "20"      # tailored resumes per user per calendar month (UTC)
+COUNTED_TASKS = "tailor"        # which tasks count as a "run"
+DAILY_CALL_LIMIT = "60"         # all Claude calls per user per rolling 24 hours
+ADMIN_EMAILS = "jakebrecknock@icloud.com"   # these sign-ins get the unlimited plan
+SITE_PRICE = "$5 a year"       # personal site: hosted, updates automatically, download anytime (payments not set up yet)
+# SITES_BASE = "https://sites.jakebrecknock.com"   # optional custom domain for hosted sites
+
+# Accounts database (free tier). Create it, then paste its id here:
+#   npx wrangler d1 create resume-tailor
+[[d1_databases]]
+binding = "DB"
+database_name = "resume-tailor"
+database_id = "cc3b3a53-cf42-4f87-a47b-673379a94e95"
+migrations_dir = "migrations"
+
+# Per user (or per IP when signed out): 10 requests per minute per endpoint.
+[[ratelimits]]
+name = "LIMITER"
+namespace_id = "1001"
+
+  [ratelimits.simple]
+  limit = 10
+  period = 60
+
+# Daily cleanup of expired sign-in data.
+[triggers]
+crons = ["17 9 * * *"]
+
+# Secrets (never in this file):
+#   npx wrangler secret put GOOGLE_CLIENT_ID
+#   npx wrangler secret put GOOGLE_CLIENT_SECRET
+#   npx wrangler secret put GITHUB_CLIENT_ID
+#   npx wrangler secret put GITHUB_CLIENT_SECRET
+#   npx wrangler secret put ANTHROPIC_API_KEY     (later)

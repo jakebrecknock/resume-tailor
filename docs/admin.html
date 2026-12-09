@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Admin | Resume Tailor</title>
+  <meta name="robots" content="noindex">
+  <meta name="theme-color" content="#1A1D20">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:; connect-src 'self' https://*.workers.dev https://*.jakebrecknock.com http://127.0.0.1:8787 http://localhost:8787; base-uri 'self'; form-action 'self'">
+  <link rel="stylesheet" href="styles.css">
+  <script src="theme.js"></script>
+</head>
+<body>
+  <header class="statusbar">
+    <a class="sb-cell sb-id" href="./"><span class="led" aria-hidden="true"></span>Resume Tailor</a>
+    <span class="sb-cell sb-grow" id="sbMsg">Admin</span>
+    <a class="sb-cell sb-btn sb-strong" href="./">Back to the tool</a>
+  </header>
+  <main class="admin">
+    <h1 class="doc-title">Admin</h1>
+    <p class="dim" id="who">Checking your sign-in...</p>
+
+    <section id="overview" hidden>
+      <div class="tiles" id="tiles"></div>
+      <h2>Errors and use, last 14 days</h2>
+      <p class="dim small">Anonymous daily counts. "use" is successful Claude steps and PDFs; "error" is server-side failures; "client" is failures reported by people's browsers.</p>
+      <div class="scroll"><table class="tbl" id="events"></table></div>
+    </section>
+
+    <section id="people" hidden>
+      <h2>People</h2>
+      <form id="searchForm" class="row" style="margin-top:0"><input type="text" id="q" placeholder="Search by email or name" aria-label="Search people"><button class="btn" type="submit">Search</button></form>
+      <div id="users"></div>
+      <div class="row"><button class="btn" id="more" type="button" hidden>Show more</button></div>
+    </section>
+  </main>
+  <script type="module" src="admin.js"></script>
+</body>
+</html>

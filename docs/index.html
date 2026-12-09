@@ -1,0 +1,153 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Resume Tailor | Jake Brecknock</title>
+  <meta name="description" content="Upload your resume, confirm the skills you have actually used, paste a job posting, and get a gap report plus a tailored one-page resume PDF in Jake's LaTeX template.">
+  <meta name="theme-color" content="#1A1D20">
+  <link rel="preload" href="fonts/big-shoulders-display-latin-900-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="fonts/ibm-plex-mono-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 32 32%27%3E%3Crect width=%2732%27 height=%2732%27 fill=%27%23DE6F6F%27/%3E%3Ctext x=%2716%27 y=%2723%27 font-family=%27monospace%27 font-weight=%27700%27 font-size=%2716%27 text-anchor=%27middle%27 fill=%27%231A1D20%27%3ERT%3C/text%3E%3C/svg%3E">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://cdnjs.cloudflare.com 'sha256-yMBgbQ7iYzaDwL7bRpjquwRLnyJ+vY9hBt0weIgMo/o=' 'sha256-oW8zRtUVHyAy7B9qGZIc0kMqtX887uEQQb2lDXBdRIE=' 'sha256-Iqd33nwd1YPPIND6oKs0sD4C+nStwRUIuPraz5K6qMo=' 'sha256-PLM7TFoiwsrT/djBPT01dBXJYZMzwcJV6jWcdheCuFs=' 'sha256-ltFtNmFkC8x9GuN43LiGbUNJYCf4JFswO3vN+3Py+u4='; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob:; connect-src 'self' https://*.workers.dev https://*.jakebrecknock.com http://127.0.0.1:8787 http://localhost:8787; frame-src 'self' blob:; worker-src 'self' blob:; base-uri 'self'; form-action 'self'">
+  <link rel="stylesheet" href="styles.css">
+  <script src="theme.js"></script>
+</head>
+<body>
+  <a class="skip" href="#work">Skip to the tool</a>
+
+  <header class="statusbar">
+    <a class="sb-cell sb-id" href="https://jakebrecknock.com/" aria-label="Jake Brecknock's site"><span class="led" aria-hidden="true"></span>JB&#8209;27</a>
+    <span class="sb-cell sb-hide-sm">resume-tailor</span>
+    <span class="sb-cell" id="clock" aria-label="Local time in Central Time">--:--:-- CT</span>
+    <span class="sb-cell sb-grow" id="sbMsg" aria-live="polite">Ready. Start with your resume.</span>
+    <button class="sb-cell sb-btn" id="acctBtn" type="button" aria-haspopup="dialog">Sign in</button>
+    <button class="sb-cell sb-btn sb-hide-sm" id="themeToggle" type="button"><span class="tt-label">Paper</span></button>
+    <a class="sb-cell sb-btn sb-strong" href="https://jakebrecknock.com/">jakebrecknock.com</a>
+  </header>
+
+  <div class="frame">
+    <nav class="rail" aria-label="Steps">
+      <ol id="steps"></ol>
+      <div class="rail-foot">
+        <p>Keys <kbd>1</kbd>–<kbd>5</kbd> switch steps.</p>
+        <p>This site's server doesn't store your resume or job posts. If you sign in, your profile is remembered so the tool can build on it; you can turn that off. Claude's maker, Anthropic, deletes what it receives within 30 days.</p>
+        <p><a href="privacy.html">Privacy</a> &nbsp; <a href="terms.html">Terms</a></p>
+        <button class="linkish" id="clearAll" type="button">Clear this browser's data</button>
+      </div>
+    </nav>
+
+    <main>
+      <section class="head" aria-labelledby="title">
+        <h1 id="title" class="nameplate"><span>Resume</span><span>Tailor</span></h1>
+        <p class="lede">Build a record of what you've actually done, then paste any job posting. You get an honest gap report and the strongest true one-page resume for that job, as a PDF. Nothing you haven't done gets added.</p>
+      </section>
+      <div class="hazard" aria-hidden="true"></div>
+
+      <div class="work" id="work">
+        <section class="panel" id="p1" aria-labelledby="h1">
+          <div class="sec-head"><h2 id="h1">Your resume</h2><span class="sec-path">~/tailor/1</span></div>
+          <p class="hint">Claude copies every fact exactly as written. Nothing gets improved at this step.</p>
+          <label class="drop" id="drop"><input type="file" id="file" accept="application/pdf,.pdf" hidden><b>Drop your resume PDF here, or choose a file</b><span class="dim" id="fileName">The text is read in your browser.</span></label>
+          <details id="pasteBox"><summary>Paste the text instead</summary><textarea id="paste" rows="8" placeholder="Paste the full text of your resume"></textarea></details>
+          <label class="f" for="major">Your major</label>
+          <input type="text" id="major" placeholder="e.g. Biology, Marketing, Mechanical Engineering">
+          <div class="row"><button class="btn btn-solid" id="read" type="button">Read my resume</button><button class="btn" id="stop1" type="button" hidden>Stop</button></div>
+          <p class="status" id="s1" role="status"></p>
+          <div id="readChecks"></div>
+          <div id="fixBox" hidden>
+            <label class="f" for="fix">Anything wrong in the preview?</label>
+            <textarea id="fix" rows="3" placeholder="e.g. My title at the bookstore job was Shift Lead, not Cashier"></textarea>
+            <div class="row"><button class="btn" id="fixBtn" type="button">Fix it</button><button class="btn" id="editBase" type="button" aria-expanded="false" aria-controls="baseEditor">Edit by hand</button><button class="btn" id="basePdf" type="button">Download as PDF</button><button class="btn btn-solid" id="to2" type="button">Looks right, next</button></div>
+            <div class="editor" id="baseEditor" hidden></div>
+          </div>
+        </section>
+
+        <section class="panel" id="p2" aria-labelledby="h2" hidden>
+          <div class="sec-head"><h2 id="h2">Your record</h2><span class="sec-path">~/tailor/2</span></div>
+          <p class="hint">The more true things the tool knows about you, the stronger every resume gets. Tick only skills you've actually used and say where: a course, project, job or club. Only ticked skills with a where can end up on your resume. The common-skills list comes from Claude's knowledge of typical postings.</p>
+          <div class="row"><button class="btn btn-solid" id="getSkills" type="button">Show common skills for my major</button><button class="btn" id="stop2" type="button" hidden>Stop</button></div>
+          <p class="status" id="s2" role="status"></p>
+          <div id="skillList"></div>
+          <div class="grp"><h3>Add your own</h3>
+            <div class="row add"><input type="text" id="newSkill" placeholder="Skill, e.g. Spreadsheet modeling"><input type="text" id="newEv" placeholder="Where you used it, e.g. a class project"><button class="btn" id="addSkill" type="button">Add</button></div>
+          </div>
+          <div class="grp" id="bankBox"><h3>Experience not on your resume</h3>
+            <p class="hint small">Jobs, projects, research, clubs or class work you left off. The tool can bring these in when they fit a job better.</p>
+            <div id="bankList"></div>
+            <details id="bankForm"><summary>Add experience</summary>
+              <div class="bank-grid">
+                <label class="f" for="bkKind">Type</label>
+                <select id="bkKind"><option value="experience">Job or internship</option><option value="projects">Project</option><option value="other">Club, activity or research</option></select>
+                <label class="f" for="bkHead">Organization or project name</label><input type="text" id="bkHead" placeholder="e.g. City Food Bank">
+                <label class="f" for="bkSub">Your role</label><input type="text" id="bkSub" placeholder="e.g. Volunteer Coordinator">
+                <label class="f" for="bkDate">Dates</label><input type="text" id="bkDate" placeholder="e.g. Jan 2025 – May 2025">
+                <label class="f" for="bkLoc">Location (optional)</label><input type="text" id="bkLoc" placeholder="e.g. Austin, TX">
+                <label class="f" for="bkTools">Tools used (optional)</label><input type="text" id="bkTools" placeholder="e.g. Excel, Canva">
+                <label class="f" for="bkFacts">What you did, one fact per line</label><textarea id="bkFacts" rows="4" placeholder="Scheduled 25 volunteers for weekend shifts&#10;Moved sign-ups from paper to a shared spreadsheet"></textarea>
+              </div>
+              <div class="row"><button class="btn" id="bkAdd" type="button">Add to my record</button></div>
+            </details>
+          </div>
+          <div class="row"><button class="btn btn-solid" id="to3" type="button">Save my record, next</button><span class="dim small" id="vCount"></span></div>
+        </section>
+
+        <section class="panel" id="p3" aria-labelledby="h3" hidden>
+          <div class="sec-head"><h2 id="h3">The job</h2><span class="sec-path">~/tailor/3</span></div>
+          <p class="hint">Paste the whole posting. You'll see the gap report before anything on your resume changes.</p>
+          <textarea id="job" rows="9" placeholder="Paste the job description"></textarea>
+          <div class="row"><button class="btn btn-solid" id="getGap" type="button">Check the gap</button><button class="btn" id="stop3" type="button" hidden>Stop</button></div>
+          <p class="status" id="s3" role="status"></p>
+          <div class="gap" id="gapOut"></div>
+          <div class="row" id="tailorRow" hidden><button class="btn btn-solid" id="tailor" type="button">Tailor my resume</button><span class="dim small" id="tailorNote"></span></div>
+        </section>
+
+        <section class="panel" id="p4" aria-labelledby="h4" hidden>
+          <div class="sec-head"><h2 id="h4">Tailored</h2><span class="sec-path">~/tailor/4</span></div>
+          <p class="hint">Download the PDF, or take the LaTeX to Overleaf to edit it yourself. Read every line first: you're the one sending it.</p>
+          <div class="row" id="stop4Row"><button class="btn" id="stop4" type="button" hidden>Stop</button></div>
+          <p class="status" id="s4" role="status"></p>
+          <div id="resOut"></div>
+        </section>
+
+        <section class="panel" id="p5" aria-labelledby="h5" hidden>
+          <div class="sec-head"><h2 id="h5">Your website</h2><span class="sec-path">~/tailor/5</span></div>
+          <p class="hint">A one-page personal site written from your record, with the same no-invention rules. Published sites live at their own link and update by themselves whenever your record changes.</p>
+          <label class="f" for="siteFocus">What should the site help with? (optional)</label>
+          <input type="text" id="siteFocus" placeholder="e.g. summer internships in product design">
+          <div class="row"><button class="btn btn-solid" id="makeSite" type="button">Write my site</button><button class="btn" id="stop5" type="button" hidden>Stop</button></div>
+          <p class="status" id="s5" role="status"></p>
+          <div id="siteDesign" hidden>
+            <fieldset class="themes" id="themes"><legend class="f">Theme</legend></fieldset>
+            <fieldset class="pal" id="palettes"><legend class="f">Colors</legend></fieldset>
+            <fieldset class="pal" id="shows"><legend class="f">Show on my site</legend></fieldset>
+            <p class="dim small">Published sites are public, so your phone number is off unless you turn it on.</p>
+          </div>
+          <div id="siteOut"></div>
+        </section>
+
+        <aside class="proof" aria-label="Resume preview">
+          <div class="proof-bar"><span class="proof-title" id="sheetLabel">Preview</span><span id="fit"></span></div>
+          <div class="proof-bed">
+            <div class="sheet" id="sheet"><div class="empty">Your resume prints here once Claude reads it.</div></div>
+            <div class="pdfv" id="pdfv" hidden></div>
+            <iframe class="sitev" id="sitev" title="Website preview" sandbox="allow-scripts" hidden></iframe>
+          </div>
+        </aside>
+      </div>
+      <footer class="mobile-foot">
+        <p>This site's server doesn't store your resume or job posts. If you sign in, your profile is remembered so the tool can build on it; you can turn that off. Anthropic deletes what it receives within 30 days.</p>
+        <p><a href="privacy.html">Privacy</a> &nbsp; <a href="terms.html">Terms</a></p>
+        <button class="linkish" id="clearAll2" type="button">Clear this browser's data</button>
+      </footer>
+    </main>
+  </div>
+
+  <dialog id="acct" aria-labelledby="acctTitle">
+    <div class="sec-head"><h2 id="acctTitle">Account</h2><button class="btn" id="acctClose" type="button">Close</button></div>
+    <div id="acctBody"></div>
+  </dialog>
+
+  <script type="module" src="app.js"></script>
+</body>
+</html>

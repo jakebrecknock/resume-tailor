@@ -1,0 +1,38 @@
+# Deploys the Cloudflare Worker (and applies database migrations) on every push to main
+# that touches it. It does nothing until you add two repository secrets:
+#   CLOUDFLARE_API_TOKEN  (Cloudflare dashboard: My Profile > API Tokens > "Edit Cloudflare Workers" template, plus D1 Edit)
+#   CLOUDFLARE_ACCOUNT_ID (Cloudflare dashboard: Workers & Pages, right-hand side)
+name: Deploy Worker
+on:
+  push:
+    branches: [main]
+    paths: ["worker/**", "docs/latex.js", "docs/site.js"]
+  workflow_dispatch:
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    env:
+      CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+    steps:
+      - name: Waiting for Cloudflare secrets
+        if: env.CF_TOKEN == ''
+        run: echo "Add CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID in Settings > Secrets and variables > Actions to turn on deploys."
+      - uses: actions/checkout@v4
+        if: env.CF_TOKEN != ''
+      - uses: actions/setup-node@v4
+        if: env.CF_TOKEN != ''
+        with:
+          node-version: 22
+      - name: Test first
+        if: env.CF_TOKEN != ''
+        run: node --test tests/unit.test.mjs
+      - name: Migrate database and deploy
+        if: env.CF_TOKEN != ''
+        working-directory: worker
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          npm ci
+          npx wrangler d1 migrations apply resume-tailor --remote
+          npx wrangler deploy
