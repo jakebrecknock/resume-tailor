@@ -25,6 +25,8 @@ browser (docs/) ──▶ Worker ──▶ Anthropic API         (answers stream
 - Gap-report "matches" that aren't in the record are flagged.
 - The real compiled PDF's page count is checked; if it runs over, the user can trim it.
 
+**Look:** its own identity, separate from jakebrecknock.com: a tailor's cutting table. The steps sit on a tape measure across the top, and the preview is a sheet of paper on a green cutting mat; everything else is plain, readable rows and clear buttons. Type is Bricolage Grotesque for headings and Atkinson Hyperlegible Next (designed for low-vision readers) for everything else, both self-hosted under the SIL Open Font License (`docs/fonts/`). Light and dark colors follow the device until the person picks one. Every page is checked against WCAG 2.1 AA rules with axe-core in the tests.
+
 **Editing by hand:** on step 1 (your base resume) and step 4 (a tailored one), "Edit by hand" opens an editor for every bullet, entry and skill, with move, remove and add. The preview updates as you type. In the tailored editor, names, titles and dates are locked; "Update PDF and checks" recompiles and reruns the mistake checks on your edits.
 
 **Admin page** (`docs/admin.html`, linked in the account panel for emails in `ADMIN_EMAILS`): totals, the last 14 days of anonymous event counts, and a people list (with how many resumes each person has saved) where you can switch someone between free and unlimited or delete an account.
@@ -97,7 +99,7 @@ bash tests/e2e/run.sh               # end to end, from a clean local database (P
 ```
 `run.sh` starts fake Claude, TeXLive.net, Google sign-in and Resend (`tests/e2e/mocks.mjs`), the page and the Worker, then runs:
 - `e2e.py` (77 checks): signs in by Google and by email code; reads a resume; builds a record (skills with or without where); runs a gap report and moves anything Claude wrongly called missing; tailors; compares original and tailored side by side; confirms a suggestion and works it in; uses Home to add skills, experience and details, reopen and download past resumes, and delete one on a second device; trims; checks usage limits; exports data; signs in on a second device; deletes the account; and uses the admin page.
-- `nav.py` (59 checks): 'Resume Tailor' and H go home; every control has a readable name; locked steps stay locked; Next buttons, the step rail, number keys and the browser's Back and Forward agree; shortcuts don't fire while typing or in dialogs; dialogs close with Escape and return focus; downloads and copy work; clearing asks twice; on a phone nothing scrolls sideways, buttons are big enough to tap and Compare switches between versions.
+- `nav.py` (67 checks): 'Resume Tailor' and H go home; every control has a readable name; locked steps stay locked; Next buttons, the step rail, number keys and the browser's Back and Forward agree; shortcuts don't fire while typing or in dialogs; dialogs close with Escape and return focus; downloads and copy work; clearing asks twice; every step, Home and the result pass axe-core's WCAG 2.1 AA rules in light and dark colors; on a phone nothing scrolls sideways, buttons are big enough to tap and Compare switches between versions.
 
 `tests/unit.test.mjs` also checks that Claude's instructions still carry every rule from the original resume-tailor skill (never invent, gap report lists, bullet formula, one page, list cuts). It uses a made-up sample resume, not real data.
 

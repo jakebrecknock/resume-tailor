@@ -298,6 +298,7 @@ function showSheet(r, label, live, marks) {
   showView("sheet");
   $("sheet").innerHTML = sheetHTML(r, marks);
   $("sheet").classList.toggle("live", !!live);
+  if (!live && $("sheetLabel").textContent !== (label || "Preview")) $("sheet").scrollTop = 0;
   $("sheetLabel").textContent = label || "Preview";
   if (live) { $("fit").textContent = "Filling in as Claude writes..."; const sh = $("sheet"); sh.scrollTop = sh.scrollHeight; return; }
   if (marks && marks.length) { $("fit").textContent = "Highlighted: words to check."; return; }
@@ -315,7 +316,7 @@ function livePreview(pick, label) {
 function findingsHTML(list, title) {
   if (!list.length) return "";
   const name = { error: "Probably wrong", check: "Check this", style: "Wording" };
-  return '<div class="findings"><h3>' + h(title) + "</h3>" + list.map(f => '<div class="finding ' + f.level + '"><span class="lvl">' + name[f.level] + " · " + h(f.where) + "</span><div>" + h(f.msg) + "</div>" + (f.text && f.text !== f.term ? "<q>" + h(f.text) + "</q>" : "") + "</div>").join("") + "</div>";
+  return '<div class="findings"><h3>' + h(title) + "</h3>" + list.map(f => '<div class="finding ' + f.level + '"><span class="lvl">' + name[f.level] + ": " + h(f.where) + "</span><div>" + h(f.msg) + "</div>" + (f.text && f.text !== f.term ? "<q>" + h(f.text) + "</q>" : "") + "</div>").join("") + "</div>";
 }
 
 /* ================= pdf.js ================= */
@@ -378,8 +379,10 @@ function go(n, opt = {}) {
   }
   for (let i = 0; i <= 4; i++) $("p" + i).hidden = i !== n;
   const done = [!!S.resume, S.verified.length > 0, !!S.gap, !!S.result];
-  $("steps").innerHTML = '<li class="home-item"><button type="button" data-go="0"' + (n === 0 ? ' class="is-active" aria-current="page"' : "") + '><kbd>H</kbd>Home</button></li>' +
-    NAMES.map((t, i) => '<li><button type="button" data-go="' + (i + 1) + '"' + (i + 1 === n ? ' class="is-active" aria-current="step"' : "") + (canGo(i + 1) ? "" : " disabled") + "><kbd>" + (i + 1) + "</kbd>" + t + (done[i] && i + 1 !== n ? '<span class="done" aria-label="done">ok</span>' : "") + "</button></li>").join("");
+  $("steps").innerHTML = '<li class="home-item"><button type="button" data-go="0"' + (n === 0 ? ' class="is-active" aria-current="page"' : "") + '><kbd>0</kbd><span class="lbl">Home</span></button></li>' +
+    NAMES.map((t, i) => '<li><button type="button" data-go="' + (i + 1) + '"' + (i + 1 === n ? ' class="is-active" aria-current="step"' : "") + (canGo(i + 1) ? "" : " disabled") + "><kbd>" + (i + 1) + '</kbd><span class="lbl">' + t + (done[i] && i + 1 !== n ? '<span class="done"> (done)</span>' : "") + "</span></button></li>").join("");
+  // On a narrow screen the tape scrolls; keep the current mark in view.
+  { const ol = $("steps"), cur = ol.querySelector(".is-active"); if (cur && ol.scrollWidth > ol.clientWidth) ol.scrollLeft = cur.offsetLeft - (ol.clientWidth - cur.offsetWidth) / 2; }
   if (n === 0) renderHome();
   if (n === 1) renderReadChecks();
   if (n === 2) { renderSkills(); renderBank(); }
@@ -390,7 +393,7 @@ function go(n, opt = {}) {
   if (moved && !opt.replace) { const hd = $("p" + n).querySelector("h2"); if (hd.getBoundingClientRect().top < 0) hd.scrollIntoView({ block: "start" }); hd.focus({ preventScroll: true }); }
 }
 window.addEventListener("popstate", e => { const n = e.state ? e.state.step : (location.hash === "#home" ? 0 : null); if (n != null && canGo(n)) go(n, { fromHistory: true }); });
-for (const id of ["homeLink", "titleLink"]) $(id).addEventListener("click", e => { e.preventDefault(); go(0); });
+for (const id of ["homeLink"]) $(id).addEventListener("click", e => { e.preventDefault(); go(0); });
 $("steps").addEventListener("click", e => { const b = e.target.closest("[data-go]"); if (b) go(+b.dataset.go); });
 
 /* ================= home ================= */
@@ -635,14 +638,16 @@ function renderGap() {
     return '<div class="q"><b>' + h(q.item) + '</b><div class="dim small">' + h(q.question) + '</div><div class="yn"><button type="button" data-yn="' + i + '" data-v="1" aria-pressed="' + (a.yes === true) + '">Yes</button><button type="button" data-yn="' + i + '" data-v="0" aria-pressed="' + (a.yes === false) + '">No</button></div>' +
       (a.yes ? '<input type="text" data-aev="' + i + '" value="' + h(a.ev || "") + '" placeholder="Optional: where? Lets Claude put it in the right bullet">' : "") + "</div>"; }).join("");
   const strong = (g.strengthen || []).map((q, i) => '<div class="strong-q"><span class="dim small">' + h(q.entry) + "</span><div>" + h(q.question) + '</div><textarea rows="2" data-strong="' + i + '" placeholder="Optional. Only answer with what\'s true; skip if you don\'t know.">' + h(S.strong[i] || "") + "</textarea></div>").join("");
-  const warn = checkGap(S.resume, g, S.bank, S.verified);
+  // Items the tool itself found in the record are already checked; don't flag them again.
+  const movedSet = new Set((S.gapMoved || []).map(m => m.item));
+  const warn = checkGap(S.resume, { ...g, matched: (g.matched || []).filter(m => !movedSet.has(m.item)) }, S.bank, S.verified);
   $("gapOut").innerHTML = (g.role || g.company ? "<p><b>" + h([g.role, g.company].filter(Boolean).join(" at ")) + "</b></p>" : "") +
-    '<h3><span class="dot" style="background:var(--led)"></span>Matched</h3>' + list(g.matched, m => "<li><b>" + h(m.item) + "</b>: " + h(m.where) + "</li>") +
+    '<h3><span class="dot ok" aria-hidden="true"></span>Matched</h3>' + list(g.matched, m => "<li><b>" + h(m.item) + "</b>: " + h(m.where) + "</li>") +
     ((S.gapMoved || []).length ? '<p class="dim small">Claude listed ' + h(S.gapMoved.map(m => m.item).join(", ")) + " as missing, but " + (S.gapMoved.length > 1 ? "they're" : "it's") + " in your record, so the tool moved " + (S.gapMoved.length > 1 ? "them" : "it") + " to matched.</p>" : "") +
     findingsHTML(warn, "Double-check these matches") +
-    '<h3><span class="dot" style="background:var(--amber)"></span>Possibly true: confirm each</h3>' + (qs || '<p class="dim small">None.</p>') +
-    '<h3><span class="dot" style="background:var(--signal)"></span>Missing: won\'t be added</h3>' + list(g.not_true, m => "<li><b>" + h(m.item) + "</b>. How to build it: " + h(m.how_to_build) + "</li>") +
-    (strong ? '<h3><span class="dot" style="background:var(--ink)"></span>Make it stronger</h3><p class="dim small">True specifics turn a good bullet into a strong one. Your answers are added to your record.</p>' + strong : "");
+    '<h3><span class="dot maybe" aria-hidden="true"></span>Possibly true: confirm each</h3>' + (qs || '<p class="dim small">None.</p>') +
+    '<h3><span class="dot miss" aria-hidden="true"></span>Missing: won\'t be added</h3>' + list(g.not_true, m => "<li><b>" + h(m.item) + "</b>. How to build it: " + h(m.how_to_build) + "</li>") +
+    (strong ? '<h3><span class="dot ink" aria-hidden="true"></span>Make it stronger</h3><p class="dim small">True specifics turn a good bullet into a strong one. Your answers are added to your record.</p>' + strong : "");
   $("tailorRow").hidden = false; checkAnswers();
 }
 function checkAnswers() {
@@ -830,22 +835,19 @@ for (const b of document.querySelectorAll("#cmp [data-side]")) b.addEventListene
 
 /* ================= chrome ================= */
 function setMsg(text, err) { $("sbMsg").textContent = text; $("sbMsg").classList.toggle("is-err", !!err); }
-for (const id of ["clearAll", "clearAll2"]) $(id).addEventListener("click", () => {
+for (const id of ["clearAll"]) $(id).addEventListener("click", () => {
   const b = $(id);
   if (b.dataset.sure) { try { localStorage.removeItem(KEY); } catch {} S = blank(); $("paste").value = ""; $("major").value = ""; $("fixBox").hidden = true; $("fileName").textContent = "The text is read in your browser."; b.textContent = "Clear this browser's data"; delete b.dataset.sure; for (const k of ["s0", "s1", "s2", "s3", "s4"]) $(k).textContent = ""; go(1); setMsg(me ? "Cleared this browser. Your saved profile is still on your account." : "Cleared."); }
   else { b.dataset.sure = "1"; b.textContent = "Press again to clear this browser"; }
 });
-const clockFmt = new Intl.DateTimeFormat("en-US", { timeZone: "America/Chicago", hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false });
-const tickClock = () => { $("clock").textContent = clockFmt.format(new Date()) + " CT"; };
-tickClock(); setInterval(tickClock, 1000);
 function applyTheme(t) {
   document.documentElement.dataset.theme = t;
-  $("themeToggle").querySelector(".tt-label").textContent = t === "dark" ? "Paper" : "Graphite";
-  $("themeToggle").setAttribute("aria-label", t === "dark" ? "Switch to light theme" : "Switch to dark theme");
-  const m = document.querySelector('meta[name="theme-color"]'); if (m) m.content = t === "dark" ? "#1A1D20" : "#DCDFDA";
-  try { localStorage.setItem("jb-theme", t); } catch {}
+  $("themeToggle").querySelector(".tt-label").textContent = t === "dark" ? "Light" : "Dark";
+  $("themeToggle").setAttribute("aria-label", t === "dark" ? "Switch to light colors" : "Switch to dark colors");
+  const m = document.querySelector('meta[name="theme-color"]'); if (m) m.content = t === "dark" ? "#111614" : "#eef1ec";
+  try { localStorage.setItem("rt-theme", t); } catch {}
 }
-applyTheme(document.documentElement.dataset.theme || "dark");
+applyTheme(document.documentElement.dataset.theme || "light");
 $("themeToggle").addEventListener("click", () => applyTheme(document.documentElement.dataset.theme === "dark" ? "light" : "dark"));
 new MutationObserver(muts => {
   const el = muts.map(m => (m.target.closest ? m.target.closest(".status") : m.target.parentElement && m.target.parentElement.closest(".status"))).filter(Boolean).pop();

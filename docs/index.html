@@ -1,14 +1,14 @@
 <!DOCTYPE html>
-<html lang="en" data-theme="dark">
+<html lang="en" data-theme="light">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Resume Tailor | Jake Brecknock</title>
-  <meta name="description" content="Upload your resume, confirm the skills you have actually used, paste a job posting, and get a gap report plus a tailored one-page resume PDF in Jake's LaTeX template.">
-  <meta name="theme-color" content="#1A1D20">
-  <link rel="preload" href="fonts/big-shoulders-display-latin-900-normal.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="preload" href="fonts/ibm-plex-mono-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 32 32%27%3E%3Crect width=%2732%27 height=%2732%27 fill=%27%23DE6F6F%27/%3E%3Ctext x=%2716%27 y=%2723%27 font-family=%27monospace%27 font-weight=%27700%27 font-size=%2716%27 text-anchor=%27middle%27 fill=%27%231A1D20%27%3ERT%3C/text%3E%3C/svg%3E">
+  <title>Resume Tailor: the strongest true resume for each job</title>
+  <meta name="description" content="Build a record of what you've actually done, paste a job posting, and get an honest gap report plus the strongest true one-page resume for that job, as a PDF.">
+  <meta name="theme-color" content="#eef1ec">
+  <link rel="preload" href="fonts/atkinson-hyperlegible-next-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="fonts/bricolage-grotesque-latin-800-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 32 32%27%3E%3Crect width=%2732%27 height=%2732%27 rx=%276%27 fill=%27%23F3C843%27/%3E%3Cpath d=%27M6 0v9M11 0v5M16 0v9M21 0v5M26 0v9%27 stroke=%27%232C2A17%27 stroke-width=%271.6%27/%3E%3Ctext x=%2716%27 y=%2727%27 font-family=%27Arial,sans-serif%27 font-weight=%27800%27 font-size=%2714%27 text-anchor=%27middle%27 fill=%27%232C2A17%27%3ERT%3C/text%3E%3C/svg%3E">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://cdnjs.cloudflare.com; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob:; connect-src 'self' https://*.workers.dev https://*.jakebrecknock.com http://127.0.0.1:8787 http://localhost:8787; frame-src 'self' blob:; worker-src 'self' blob:; base-uri 'self'; form-action 'self'">
   <link rel="stylesheet" href="styles.css">
   <script src="theme.js"></script>
@@ -16,36 +16,22 @@
 <body>
   <a class="skip" href="#work">Skip to the tool</a>
 
-  <header class="statusbar">
-    <a class="sb-cell sb-id" href="#home" id="homeLink"><span class="led" aria-hidden="true"></span>Resume Tailor</a>
-    <span class="sb-cell" id="clock" aria-label="Local time in Central Time">--:--:-- CT</span>
-    <span class="sb-cell sb-grow" id="sbMsg" aria-live="polite">Ready. Start with your resume.</span>
-    <button class="sb-cell sb-btn" id="acctBtn" type="button" aria-haspopup="dialog">Sign in</button>
-    <button class="sb-cell sb-btn sb-hide-sm" id="themeToggle" type="button"><span class="tt-label">Paper</span></button>
-    <a class="sb-cell sb-btn sb-strong" href="https://jakebrecknock.com/">jakebrecknock.com</a>
+  <header class="top">
+    <h1 id="title" class="wordmark"><a href="#home" id="homeLink"><svg class="spool" viewBox="0 0 32 32" aria-hidden="true" focusable="false"><circle cx="16" cy="16" r="13"/><circle cx="16" cy="16" r="4"/><path d="M29 16h3"/></svg><span>Resume Tailor</span></a></h1>
+    <p class="top-msg"><span class="led" aria-hidden="true"></span><span id="sbMsg" aria-live="polite">Ready. Start with your resume.</span></p>
+    <div class="top-acts">
+      <button class="top-btn" id="acctBtn" type="button" aria-haspopup="dialog">Sign in</button>
+      <button class="top-btn" id="themeToggle" type="button"><span class="tt-label">Dark</span></button>
+    </div>
   </header>
+  <nav class="tape" aria-label="Steps"><ol id="steps"></ol></nav>
 
   <div class="frame">
-    <nav class="rail" aria-label="Steps">
-      <ol id="steps"></ol>
-      <div class="rail-foot">
-        <p>Keys <kbd>1</kbd>–<kbd>4</kbd> switch steps, <kbd>H</kbd> goes home.</p>
-        <p>Job postings are never stored on this site's server. If you sign in, your record and the resumes you make are remembered so the tool can build on them; you can turn that off. Claude's maker, Anthropic, deletes what it receives within 30 days.</p>
-        <p><a href="privacy.html">Privacy</a> &nbsp; <a href="terms.html">Terms</a></p>
-        <button class="linkish" id="clearAll" type="button">Clear this browser's data</button>
-      </div>
-    </nav>
-
     <main>
-      <section class="head" aria-labelledby="title">
-        <h1 id="title" class="nameplate"><a href="#home" id="titleLink" aria-label="Resume Tailor home"><span>Resume</span><span>Tailor</span></a></h1>
-        <p class="lede">Build a record of what you've actually done, then paste any job posting. You get an honest gap report and the strongest true one-page resume for that job, as a PDF. Nothing you haven't done gets added.</p>
-      </section>
-      <div class="hazard" aria-hidden="true"></div>
 
       <div class="work" id="work">
         <section class="panel" id="p0" aria-labelledby="h0" hidden>
-          <div class="sec-head"><h2 tabindex="-1" id="h0">Home</h2><span class="sec-path">~/tailor</span></div>
+          <div class="sec-head"><h2 tabindex="-1" id="h0">Home</h2></div>
           <p class="hint" id="homeHint">Everything you've made and everything the tool knows about you. Anything you add here is used the next time Claude writes a resume, only where it fits the job.</p>
           <div class="row" id="homeActions"></div>
 
@@ -93,8 +79,9 @@
         </section>
 
         <section class="panel" id="p1" aria-labelledby="h1">
-          <div class="sec-head"><h2 tabindex="-1" id="h1">Your resume</h2><span class="sec-path">~/tailor/1</span></div>
-          <p class="hint">Claude copies every fact exactly as written. Nothing gets improved at this step.</p>
+          <div class="sec-head"><h2 tabindex="-1" id="h1">Your resume</h2><span class="sec-path">Step 1 of 4</span></div>
+          <p class="lede">Build a record of what you've actually done, then paste any job posting. You get an honest gap report and the strongest true one-page resume for that job, as a PDF. Nothing you haven't done gets added.</p>
+          <p class="hint">Start with the resume you have. Claude copies every fact exactly as written; nothing gets improved at this step.</p>
           <label class="drop" id="drop"><input type="file" id="file" accept="application/pdf,.pdf" hidden><b>Drop your resume PDF here, or choose a file</b><span class="dim" id="fileName">The text is read in your browser.</span></label>
           <details id="pasteBox"><summary>Paste the text instead</summary><textarea id="paste" rows="8" placeholder="Paste the full text of your resume"></textarea></details>
           <label class="f" for="major">Your major</label>
@@ -111,7 +98,7 @@
         </section>
 
         <section class="panel" id="p2" aria-labelledby="h2" hidden>
-          <div class="sec-head"><h2 tabindex="-1" id="h2">Your record</h2><span class="sec-path">~/tailor/2</span></div>
+          <div class="sec-head"><h2 tabindex="-1" id="h2">Your record</h2><span class="sec-path">Step 2 of 4</span></div>
           <p class="hint">The more true things the tool knows about you, the stronger every resume gets. Tick only skills you've actually used. Saying where (a class, project, job or club) is optional: skills without it can go in your Skills section, and skills with it can also be worked into the right bullet. The common-skills list comes from Claude's knowledge of typical postings.</p>
           <div class="row"><button class="btn btn-solid" id="getSkills" type="button">Show common skills for my major</button><button class="btn" id="stop2" type="button" hidden>Stop</button></div>
           <p class="status" id="s2" role="status"></p>
@@ -140,7 +127,7 @@
         </section>
 
         <section class="panel" id="p3" aria-labelledby="h3" hidden>
-          <div class="sec-head"><h2 tabindex="-1" id="h3">The job</h2><span class="sec-path">~/tailor/3</span></div>
+          <div class="sec-head"><h2 tabindex="-1" id="h3">The job</h2><span class="sec-path">Step 3 of 4</span></div>
           <p class="hint">Paste the whole posting. You'll see the gap report before anything on your resume changes.</p>
           <textarea id="job" rows="9" placeholder="Paste the job description"></textarea>
           <div class="row"><button class="btn btn-solid" id="getGap" type="button">Check the gap</button><button class="btn" id="stop3" type="button" hidden>Stop</button></div>
@@ -150,7 +137,7 @@
         </section>
 
         <section class="panel" id="p4" aria-labelledby="h4" hidden>
-          <div class="sec-head"><h2 tabindex="-1" id="h4">Tailored</h2><span class="sec-path">~/tailor/4</span></div>
+          <div class="sec-head"><h2 tabindex="-1" id="h4">Tailored</h2><span class="sec-path">Step 4 of 4</span></div>
           <p class="hint">Download the PDF, or take the LaTeX to Overleaf to edit it yourself. Read every line first: you're the one sending it.</p>
           <div class="row" id="stop4Row"><button class="btn" id="stop4" type="button" hidden>Stop</button></div>
           <p class="status" id="s4" role="status"></p>
@@ -159,19 +146,19 @@
 
         <aside class="proof" aria-label="Resume preview">
           <div class="proof-bar"><span class="proof-title" id="sheetLabel">Preview</span><span id="fit"></span></div>
-          <div class="proof-bed">
-            <div class="sheet" id="sheet"><div class="empty">Your resume prints here once Claude reads it.</div></div>
+          <div class="proof-bed" tabindex="0" aria-label="Preview area">
+            <div class="sheet" id="sheet" tabindex="0" aria-label="Resume page"><div class="empty">Your resume prints here once Claude reads it.</div></div>
             <div class="pdfv" id="pdfv" hidden></div>
           </div>
         </aside>
       </div>
-      <footer class="mobile-foot">
-        <p>Job postings are never stored on this site's server. If you sign in, your record and the resumes you make are remembered so the tool can build on them; you can turn that off. Anthropic deletes what it receives within 30 days.</p>
-        <p><a href="privacy.html">Privacy</a> &nbsp; <a href="terms.html">Terms</a></p>
-        <button class="linkish" id="clearAll2" type="button">Clear this browser's data</button>
-      </footer>
     </main>
   </div>
+  <footer class="foot">
+    <p>Job postings are never stored on this site's server. If you sign in, your record and the resumes you make are remembered so the tool can build on them; you can turn that off. Claude's maker, Anthropic, deletes what it receives within 30 days.</p>
+    <p class="foot-links"><a href="privacy.html">Privacy</a><a href="terms.html">Terms</a><button class="linkish" id="clearAll" type="button">Clear this browser's data</button><span class="keys">Keys <kbd>1</kbd>–<kbd>4</kbd> switch steps, <kbd>H</kbd> goes home.</span></p>
+    <p class="credit">Made by <a href="https://jakebrecknock.com/">Jake Brecknock</a>. Resume layout from Jake Gutierrez's LaTeX template.</p>
+  </footer>
 
   <dialog id="cmp" aria-labelledby="cmpTitle" data-show="right">
     <div class="sec-head"><h2 id="cmpTitle">Original vs tailored</h2><button class="btn" id="cmpClose" type="button">Close</button></div>
@@ -180,8 +167,8 @@
     <details class="cmp-why" id="cmpWhy" hidden></details>
     <div class="cmp-tabs" role="group" aria-label="Which version to show"><button class="btn" type="button" data-side="left" aria-pressed="false">Original</button><button class="btn" type="button" data-side="right" aria-pressed="true">Tailored</button></div>
     <div class="cmp-cols">
-      <section class="cmp-col" data-col="left" aria-label="Original resume"><p class="cmp-label">Original</p><div class="sheet cmp-sheet" id="cmpLeft"></div></section>
-      <section class="cmp-col" data-col="right" aria-label="Tailored resume"><p class="cmp-label">Tailored</p><div class="sheet cmp-sheet" id="cmpRight"></div></section>
+      <section class="cmp-col" data-col="left" aria-label="Original resume"><p class="cmp-label">Original</p><div class="sheet cmp-sheet" id="cmpLeft" tabindex="0"></div></section>
+      <section class="cmp-col" data-col="right" aria-label="Tailored resume"><p class="cmp-label">Tailored</p><div class="sheet cmp-sheet" id="cmpRight" tabindex="0"></div></section>
     </div>
   </dialog>
   <dialog id="acct" aria-labelledby="acctTitle">

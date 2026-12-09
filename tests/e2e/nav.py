@@ -46,8 +46,17 @@ UNNAMED = """() => [...document.querySelectorAll('button, a[href], input:not([ty
     return !(lab || forLab || wrapped);
   }).map(el => el.outerHTML.slice(0, 120))"""
 NO_SIDEWAYS = "() => document.documentElement.scrollWidth <= window.innerWidth + 1"
-SMALL_TARGETS = """() => [...document.querySelectorAll('.btn, .rail button, .sb-btn')]
+SMALL_TARGETS = """() => [...document.querySelectorAll('.btn, .tape button, .top-btn')]
   .filter(el => el.offsetParent !== null).filter(el => el.getBoundingClientRect().height < 40).map(el => el.textContent.trim())"""
+
+# Accessibility rules (WCAG 2 A and AA) from axe-core, if run.sh could install it.
+AXE_PATH = os.path.join(HERE, "node_modules", "axe-core", "axe.min.js")
+AXE = open(AXE_PATH).read() if os.path.exists(AXE_PATH) else None
+def axe(pg, where):
+    if not AXE: return
+    pg.evaluate(AXE)
+    v = pg.evaluate("async () => (await axe.run(document, { runOnly: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'], resultTypes: ['violations'] })).violations.map(v => v.id + ': ' + v.nodes.slice(0, 2).map(n => n.target.join(' ')).join(', '))")
+    ok("no accessibility problems found (" + where + ")", not v, v)
 
 urllib.request.urlopen("http://127.0.0.1:9300/reset").read()
 with sync_playwright() as p:
@@ -58,17 +67,20 @@ with sync_playwright() as p:
     # A fresh visitor can only use step 1.
     dis = pg.evaluate("[...document.querySelectorAll('#steps button')].map(b => b.disabled)")
     ok("only Home and step 1 are open before a resume is read", dis == [False, False, True, True, True], dis)
-    ok("JB-27 is gone from the top bar", "JB" not in pg.inner_text(".statusbar"))
+    ok("JB-27 is gone from the top bar", "JB" not in pg.inner_text(".top"))
+    ok("the tool has its own look, not the personal site's", "Big Shoulders" not in pg.evaluate("getComputedStyle(document.querySelector('h2')).fontFamily") and pg.evaluate("getComputedStyle(document.body).fontFamily").startswith('"Atkinson'))
     ok("a new visitor starts on step 1", pg.is_visible("#p1"))
     pg.click("#homeLink"); ok("'Resume Tailor' in the top bar goes home", pg.is_visible("#p0") and pg.url.endswith("#home"))
     ok("home tells a new visitor where to start", "Start with your resume" in pg.inner_text("#homeActions"))
     pg.click('[data-home-go="1"]'); ok("home's start button goes to step 1", pg.is_visible("#p1"))
-    pg.click("#titleLink"); ok("the big title goes home too", pg.is_visible("#p0"))
+    pg.click('[data-go="0"]'); ok("the Home mark on the tape goes home too", pg.is_visible("#p0"))
     pg.keyboard.press("1"); pg.keyboard.press("h"); ok("key H goes home", pg.is_visible("#p0"))
     ok("every control has a readable name (home)", not pg.evaluate(UNNAMED), pg.evaluate(UNNAMED))
+    axe(pg, "home")
     pg.click('[data-go="1"]')
     pg.keyboard.press("3"); ok("shortcut to a locked step does nothing", pg.is_visible("#p1") and not pg.is_visible("#p3"))
     ok("every control has a readable name (step 1)", not pg.evaluate(UNNAMED), pg.evaluate(UNNAMED))
+    axe(pg, "step 1")
     ok("skip link points at the tool", pg.get_attribute(".skip", "href") == "#work" and pg.locator("#work").count() == 1)
     for href in ["privacy.html", "terms.html"]:
         st = urllib.request.urlopen(SITE + href).status
@@ -93,17 +105,18 @@ with sync_playwright() as p:
     pg.click("#read"); pg.wait_for_selector("#to2:visible", timeout=20000)
     ok("reading the resume opens step 2", not pg.is_disabled('[data-go="2"]'))
 
-    # Next buttons, the rail, keyboard shortcuts and the browser's Back and Forward all agree.
+    # Next buttons, the tape, keyboard shortcuts and the browser's Back and Forward all agree.
     pg.click("#to2"); ok("'Looks right, next' goes to step 2", pg.is_visible("#p2") and pg.url.endswith("#step-2"))
     ok("the new step's heading gets focus", pg.evaluate("document.activeElement && document.activeElement.id") == "h2")
     pg.go_back(); pg.wait_for_timeout(200); ok("browser Back returns to step 1", pg.is_visible("#p1") and pg.url.endswith("#step-1"))
     pg.go_forward(); pg.wait_for_timeout(200); ok("browser Forward goes to step 2 again", pg.is_visible("#p2"))
-    pg.click('[data-go="1"]'); ok("rail button goes to step 1", pg.is_visible("#p1"))
+    pg.click('[data-go="1"]'); ok("tape button goes to step 1", pg.is_visible("#p1"))
     pg.keyboard.press("2"); ok("key 2 goes to step 2", pg.is_visible("#p2"))
     pg.click("#newSkill"); pg.keyboard.press("1"); ok("typing a 1 in a field doesn't switch steps", pg.is_visible("#p2") and pg.input_value("#newSkill") == "1")
     pg.fill("#newSkill", "")
     ok("skills on your resume don't ask where", pg.locator('[data-ev="Python"]').count() == 0)
     ok("every control has a readable name (step 2)", not pg.evaluate(UNNAMED), pg.evaluate(UNNAMED))
+    axe(pg, "step 2")
     pg.reload(); pg.wait_for_timeout(500); ok("reload keeps you on the same step", pg.is_visible("#p2"))
 
     # Step 3 to 4 and the result's buttons.
@@ -114,9 +127,12 @@ with sync_playwright() as p:
     ok("tailor waits for the questions", pg.is_disabled("#tailor") and "1 question left" in pg.inner_text("#tailorNote"), pg.inner_text("#tailorNote"))
     pg.click('[data-yn="0"][data-v="0"]'); ok("answering the question unlocks tailoring", pg.is_enabled("#tailor"))
     ok("every control has a readable name (step 3)", not pg.evaluate(UNNAMED), pg.evaluate(UNNAMED))
+    axe(pg, "step 3, gap report")
     pg.click("#tailor"); pg.wait_for_selector("#dlTex", timeout=20000)
     ok("tailoring opens step 4", pg.is_visible("#p4") and pg.url.endswith("#step-4"))
     ok("every control has a readable name (step 4)", not pg.evaluate(UNNAMED), pg.evaluate(UNNAMED))
+    axe(pg, "step 4, result")
+    pg.click("#themeToggle"); axe(pg, "step 4, dark colors"); pg.click("#themeToggle")
     with pg.expect_download() as d: pg.click("#dlTex")
     ok("Download .tex gives a .tex file", d.value.suggested_filename.endswith(".tex") and "\\begin{document}" in open(d.value.path()).read())
     pg.click("#copyTex"); pg.wait_for_timeout(200); ok("Copy .tex reports what happened", pg.inner_text("#copyMsg") in ("Copied.", "Couldn't copy. Use Download .tex."))
@@ -125,7 +141,7 @@ with sync_playwright() as p:
     pg.click("#cmpBtn"); ok("Compare opens", pg.is_visible("#cmp"))
     pg.keyboard.press("2"); ok("shortcuts are off while Compare is open", pg.is_visible("#p4"))
     pg.click("#cmpClose"); ok("Compare closes with its button", not pg.is_visible("#cmp"))
-    pg.click('[data-go="0"]'); ok("Home opens from the rail", pg.is_visible("#p0"))
+    pg.click('[data-go="0"]'); ok("Home opens from the tape", pg.is_visible("#p0"))
     pg.go_back(); pg.wait_for_timeout(200); ok("Back from Home returns to the result", pg.is_visible("#p4"))
     ok("there is no website step", pg.locator('[data-go="5"]').count() == 0 and pg.locator("#p5").count() == 0)
 
@@ -149,6 +165,7 @@ with sync_playwright() as p:
     ph.fill("#job", "Manufacturing Engineering Intern at Acme. Python required. Tableau preferred. Excel. Lean manufacturing. " * 2)
     ph.click("#getGap"); ph.wait_for_selector('[data-yn="0"]', timeout=20000); ph.click('[data-yn="0"][data-v="1"]'); ph.click("#tailor"); ph.wait_for_selector("#dlTex", timeout=20000)
     ok("phone: no sideways scrolling on the result", ph.evaluate(NO_SIDEWAYS))
+    axe(ph, "phone, result")
     ph.click("#cmpBtn")
     ok("phone: compare shows one version at a time", ph.is_visible("#cmpRight") and not ph.is_visible("#cmpLeft"))
     ph.click('#cmp [data-side="left"]'); ok("phone: compare tabs switch versions", ph.is_visible("#cmpLeft") and not ph.is_visible("#cmpRight"))

@@ -7,6 +7,7 @@ ROOT=$(pwd)
 cleanup() { kill $MOCKS $WEB $WORKER 2>/dev/null || true; }
 trap cleanup EXIT
 cp tests/e2e/dev.vars.example worker/.dev.vars
+[ -f tests/e2e/node_modules/axe-core/axe.min.js ] || npm i --no-save --prefix tests/e2e axe-core@4 >/dev/null 2>&1 || echo "axe-core not installed; skipping accessibility rules"
 rm -rf worker/.wrangler/state tests/e2e/calls.log
 (cd worker && npx wrangler d1 migrations apply resume-tailor --local >/dev/null 2>&1)
 node tests/e2e/mocks.mjs > /tmp/rt-mocks.log 2>&1 & MOCKS=$!

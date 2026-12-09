@@ -1,20 +1,20 @@
 <!DOCTYPE html>
-<html lang="en" data-theme="dark">
+<html lang="en" data-theme="light">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Admin | Resume Tailor</title>
   <meta name="robots" content="noindex">
-  <meta name="theme-color" content="#1A1D20">
+  <meta name="theme-color" content="#eef1ec">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:; connect-src 'self' https://*.workers.dev https://*.jakebrecknock.com http://127.0.0.1:8787 http://localhost:8787; base-uri 'self'; form-action 'self'">
   <link rel="stylesheet" href="styles.css">
   <script src="theme.js"></script>
 </head>
-<body>
-  <header class="statusbar">
-    <a class="sb-cell sb-id" href="./"><span class="led" aria-hidden="true"></span>Resume Tailor</a>
-    <span class="sb-cell sb-grow" id="sbMsg">Admin</span>
-    <a class="sb-cell sb-btn sb-strong" href="./">Back to the tool</a>
+<body class="page-doc">
+  <header class="top">
+    <p class="wordmark"><a href="./"><svg class="spool" viewBox="0 0 32 32" aria-hidden="true" focusable="false"><circle cx="16" cy="16" r="13"/><circle cx="16" cy="16" r="4"/><path d="M29 16h3"/></svg><span>Resume Tailor</span></a></p>
+    <p class="top-msg"><span class="led" aria-hidden="true"></span><span id="sbMsg">Admin</span></p>
+    <div class="top-acts"><a class="top-btn top-btn-strong" href="./">Back to the tool</a></div>
   </header>
   <main class="admin">
     <h1 class="doc-title">Admin</h1>
@@ -29,7 +29,7 @@
 
     <section id="people" hidden>
       <h2>People</h2>
-      <form id="searchForm" class="row" style="margin-top:0"><input type="text" id="q" placeholder="Search by email or name" aria-label="Search people"><button class="btn" type="submit">Search</button></form>
+      <form id="searchForm" class="row"><input type="text" id="q" placeholder="Search by email or name" aria-label="Search people"><button class="btn" type="submit">Search</button></form>
       <div id="users"></div>
       <div class="row"><button class="btn" id="more" type="button" hidden>Show more</button></div>
     </section>
