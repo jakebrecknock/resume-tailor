@@ -208,7 +208,6 @@ pre.tex { max-height: 320px; overflow: auto; background: var(--term-bg); color: 
   .frame { grid-template-columns: minmax(0, 1fr); border: 0; }
   .statusbar { height: 46px; }
   .rail { position: sticky; top: 46px; z-index: 40; border-right: 0; border-bottom: 1px solid var(--rule-strong); }
-  .proof { top: 46px; max-height: calc(100vh - 46px); }
   .rail ol { position: static; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); }
   .rail button { padding: 11px 8px; min-height: 44px; border-bottom: 0; border-right: 1px solid var(--rule); font-size: 13px; gap: 6px; justify-content: center; }
   .rail button.is-active { box-shadow: inset 0 -3px 0 var(--signal); }
@@ -252,7 +251,20 @@ select { width: 100%; font: inherit; font-size: 16px; color: var(--ink); backgro
 .pal legend { padding: 0; }
 .pal label { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; cursor: pointer; }
 .pal input { accent-color: var(--signal); width: 18px; height: 18px; }
-.sitev { width: 100%; aspect-ratio: 8.5 / 11; border: 0; background: #fff; box-shadow: 0 0 0 1px #000, 10px 10px 0 -1px #0e1012; }
+/* The site is drawn at real computer or phone width, then scaled to fit, so the preview matches the live site. */
+.sitebox { display: flex; flex-direction: column; gap: 10px; }
+.sitebox[hidden] { display: none; }
+.site-bar { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; }
+.seg { display: inline-flex; }
+.seg-b { font: inherit; font-size: 13px; min-height: 36px; padding: 0 12px; background: transparent; color: #e6dfcf; border: 1px solid #4a5158; cursor: pointer; }
+.seg .seg-b + .seg-b { border-left: 0; }
+.seg-b:hover { border-color: #e6dfcf; }
+.seg-b[aria-pressed="true"] { background: #e6dfcf; color: #15181a; border-color: #e6dfcf; }
+.site-stage { position: relative; overflow: hidden; height: max(480px, calc(100vh - 190px)); background: #0e1012; box-shadow: 0 0 0 1px #000, 10px 10px 0 -1px #0e1012; }
+.site-stage.phone { background: transparent; box-shadow: none; }
+.sitev { position: absolute; top: 0; left: 0; border: 0; background: #fff; transform-origin: 0 0; }
+.site-stage.phone .sitev { box-shadow: 0 0 0 1px #000, 0 0 0 8px #2a2f34, 10px 10px 0 2px #0e1012; border-radius: 2px; }
+@media (max-width: 1180px) { .site-stage { height: 78vh; } }
 dialog#acct { width: min(560px, calc(100vw - 24px)); max-height: calc(100vh - 48px); overflow: auto; background: var(--panel); color: var(--ink); border: 1px solid var(--rule-strong); padding: 22px 24px 26px; }
 dialog#acct::backdrop { background: rgba(10, 12, 14, .7); }
 #acctBody p { margin: 10px 0; }

@@ -131,7 +131,10 @@
           <div class="proof-bed">
             <div class="sheet" id="sheet"><div class="empty">Your resume prints here once Claude reads it.</div></div>
             <div class="pdfv" id="pdfv" hidden></div>
-            <iframe class="sitev" id="sitev" title="Website preview" sandbox="allow-scripts" hidden></iframe>
+            <div class="sitebox" id="sitebox" hidden>
+              <div class="site-bar"><div class="seg" role="group" aria-label="Preview size"><button type="button" class="seg-b" data-size="desktop" aria-pressed="true">Computer</button><button type="button" class="seg-b" data-size="phone" aria-pressed="false">Phone</button></div><button type="button" class="seg-b" id="siteFull">Open full size</button></div>
+              <div class="site-stage" id="siteStage"><iframe class="sitev" id="sitev" title="Website preview" sandbox="allow-scripts"></iframe></div>
+            </div>
           </div>
         </aside>
       </div>

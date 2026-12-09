@@ -273,7 +273,7 @@ function sheetHTML(r, marks) {
   }
   return o;
 }
-function showView(which) { $("sheet").hidden = which !== "sheet"; $("pdfv").hidden = which !== "pdf"; $("sitev").hidden = which !== "site"; }
+function showView(which) { $("sheet").hidden = which !== "sheet"; $("pdfv").hidden = which !== "pdf"; $("sitebox").hidden = which !== "site"; }
 function showSheet(r, label, live, marks) {
   showView("sheet");
   $("sheet").innerHTML = sheetHTML(r, marks);
@@ -717,7 +717,34 @@ async function loadSiteInfo() {
   } catch { siteInfo = null; }
 }
 function siteHtml() { return S.site ? buildSite(S.resume, S.site.copy, S.site.theme, S.site.palette, { bank: S.bank, show: S.site.show }) : ""; }
-function showSitePreview() { if (!S.site) return; showView("site"); $("sitev").srcdoc = siteHtml(); $("sheetLabel").textContent = "Website preview: " + (THEMES[S.site.theme] || THEMES.transit).name; $("fit").textContent = "It's interactive. Try it."; }
+// The preview draws the site at a real width (a laptop or a phone) and scales it down to fit the column.
+// Until the person picks, a narrow preview column shows the phone view, which stays readable.
+let siteSize = null;
+function fitSite() {
+  const stage = $("siteStage"), f = $("sitev");
+  if ($("sitebox").hidden || !stage.clientWidth) return;
+  const size = siteSize || (stage.clientWidth < 640 ? "phone" : "desktop");
+  for (const x of document.querySelectorAll("#sitebox [data-size]")) x.setAttribute("aria-pressed", String(x.dataset.size === size));
+  const W = size === "phone" ? 390 : 1280, H = stage.clientHeight;
+  const s = Math.min(1, (stage.clientWidth - (size === "phone" ? 24 : 0)) / W, size === "phone" ? (H - 16) / 760 : 1);
+  stage.classList.toggle("phone", size === "phone");
+  f.style.width = W + "px";
+  f.style.height = (size === "phone" ? Math.min(844, (H - 16) / s) : H / s) + "px";
+  f.style.transform = "scale(" + s + ")";
+  f.style.left = size === "phone" ? Math.max(0, (stage.clientWidth - W * s) / 2) + "px" : "0";
+  f.style.top = size === "phone" ? "8px" : "0";
+}
+new ResizeObserver(fitSite).observe($("siteStage"));
+window.addEventListener("resize", fitSite);
+for (const b of document.querySelectorAll("#sitebox [data-size]")) b.addEventListener("click", () => {
+  siteSize = b.dataset.size;
+  fitSite();
+});
+$("siteFull").addEventListener("click", () => {
+  const url = URL.createObjectURL(new Blob([siteHtml()], { type: "text/html" }));
+  window.open(url, "_blank", "noopener"); setTimeout(() => URL.revokeObjectURL(url), 60000);
+});
+function showSitePreview() { if (!S.site) return; showView("site"); fitSite(); $("sitev").srcdoc = siteHtml(); $("sheetLabel").textContent = "Website preview: " + (THEMES[S.site.theme] || THEMES.transit).name; $("fit").textContent = "It's interactive. Try it."; }
 let siteTimer = null;
 function siteChanged() {
   save(false); renderSiteDesign(); showSitePreview();
