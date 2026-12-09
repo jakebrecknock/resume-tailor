@@ -23,10 +23,11 @@ async function loadOverview() {
 }
 
 function userRow(u) {
-  return '<div class="person" data-id="' + h(u.id) + '"><div><b>' + h(u.name || "(no name)") + "</b> <span class='dim'>" + h(u.email) + " via " + h(u.provider) + "</span></div>" +
+  return '<div class="person" data-id="' + h(u.id) + '"><div><b>' + (u.name ? h(u.name) : "<span class='dim'>No name yet</span>") + "</b> <span class='dim'>" + h(u.email) + " via " + h(u.provider) + "</span></div>" +
     "<div class='dim small'>Plan: " + h(u.plan) + ". Tailored this month: " + h(u.runs) + ". Joined " + h(date(u.created_at)) + ", last seen " + h(date(u.last_seen)) + ". Saved resumes: " + h(u.saved) + "." + (u.cloud_save ? "" : " Profile not remembered.") + "</div>" +
     "<div class='row'>" +
     (u.plan === "unlimited" ? "<button class='btn' data-act='plan' data-val='free' type='button'>Make free</button>" : "<button class='btn' data-act='plan' data-val='unlimited' type='button'>Make unlimited</button>") +
+    (u.name ? "<button class='btn' data-act='clearname' type='button'>Clear name</button>" : "") +
     "<button class='btn danger' data-act='delete' type='button'>Delete</button></div></div>";
 }
 async function loadUsers(more) {
@@ -44,7 +45,7 @@ $("more").addEventListener("click", () => loadUsers(true));
 $("users").addEventListener("click", async e => {
   const b = e.target.closest("button[data-act]"); if (!b) return;
   const id = b.closest(".person").dataset.id, act = b.dataset.act;
-  if (act === "delete" && !b.dataset.sure) { b.dataset.sure = "1"; b.textContent = "Press again to confirm"; return; }
+  if ((act === "delete" || act === "clearname") && !b.dataset.sure) { b.dataset.sure = "1"; b.textContent = "Press again to confirm"; return; }
   b.disabled = true;
   try { await api("/api/admin/user", { method: "POST", body: { id, action: act, value: b.dataset.val } }); msg("Done."); await loadUsers(false); await loadOverview(); }
   catch (er) { msg(er.error === "cant_delete_self" ? "You can't delete your own account here." : "That didn't work."); b.disabled = false; }

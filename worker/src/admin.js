@@ -50,6 +50,8 @@ export async function adminApi(env, user, path, method, body, url, json) {
     if (!u) return json(404, { error: "not_found" });
     switch (body.action) {
       case "plan": if (!["free", "unlimited"].includes(body.value)) return json(400, { error: "bad_plan" }); await env.DB.prepare("UPDATE users SET plan = ? WHERE id = ?").bind(body.value, id).run(); break;
+      // A name that got through but shouldn't have: clear it, and the person is asked for it again.
+      case "clearname": await env.DB.prepare("UPDATE users SET name = '' WHERE id = ?").bind(id).run(); break;
       case "delete":
         if (id === user.id) return json(400, { error: "cant_delete_self" });
         for (const t of ["user_data", "saved_resumes", "usage", "sessions", "login_codes", "identities"]) await env.DB.prepare("DELETE FROM " + t + " WHERE user_id = ?").bind(id).run();

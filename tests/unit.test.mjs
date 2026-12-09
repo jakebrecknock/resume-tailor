@@ -161,3 +161,18 @@ test("prompts keep the original skill's rules", () => {
   assert.ok(tailor.indexOf("<job_posting>") < tailor.indexOf("Hard rules"));
   for (const [name, t] of Object.entries(TASKS)) { assert.ok(t.maxTokens >= 6000, name); assert.ok(["low", "medium", "high"].includes(t.effort), name); }
 });
+
+import { cleanName } from "../worker/src/names.js";
+test("account names: real names pass, tidied", () => {
+  for (const [raw, want] of [["  Alex   Rivera ", "Alex Rivera"], ["Zoë O’Brien", "Zoë O'Brien"], ["Mary-Kate Olsen", "Mary-Kate Olsen"], ["José García", "José García"], ["李小龙", "李小龙"], ["J. R. Smith", "J. R. Smith"], ["J.R. Smith", "J.R. Smith"],
+    ["Emily Dickinson", "Emily Dickinson"], ["John Hancock", "John Hancock"], ["Don Draper", "Don Draper"], ["Sean Spicer", "Sean Spicer"], ["Cassandra Butt", "Cassandra Butt"], ["Assad Khan", "Assad Khan"]])
+    assert.deepEqual(cleanName(raw), { ok: true, name: want }, raw);
+});
+test("account names: junk, links and symbols are refused", () => {
+  for (const raw of ["", "A", "x".repeat(61), "alex@example.com", "www.site.com", "mysite.io", "<script>", "Alex123", "Aaaaaa", "Al--ex", "@@", "a b c d e f g", "😀 Smile", 42, null])
+    assert.equal(cleanName(raw).ok, false, String(raw));
+});
+test("account names: swearing, slurs and fake staff names are refused", () => {
+  for (const raw of ["Fuck You", "f u c k", "Shithead Jones", "Big Dick", "Admin", "Claude Support", "Anthropic", "Mr Nazi", "Bitchy Pants", "FÜCK", "Test"])
+    assert.deepEqual(cleanName(raw), { ok: false, error: "name_not_allowed" }, raw);
+});

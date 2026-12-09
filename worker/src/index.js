@@ -4,6 +4,7 @@
 // - Claude: streams answers for fixed tasks (prompts live in prompts.js), with per-user limits.
 // - PDF: builds the .tex from resume JSON and compiles it.
 // Nothing a visitor sends is logged, and job postings are never stored.
+import { cleanName } from "./names.js";
 import { SYSTEM, TASKS } from "./prompts.js";
 import { buildTex } from "../../docs/latex.js";
 import { startLogin, finishLogin, exchangeCode, currentUser, logout, providers, isAdmin, emailLoginOn, emailStart, emailVerify } from "./auth.js";
@@ -73,6 +74,12 @@ export default {
       if (!user) return json(401, { error: "login_required" });
       if (path === "/auth/logout" && request.method === "POST") { await logout(env, user); return json(200, { ok: true }); }
       if (path === "/api/me" && request.method === "GET") return json(200, await describe(env, user));
+      if (path === "/api/me" && request.method === "PATCH" && body.name !== undefined) {
+        const nm = cleanName(body.name);
+        if (!nm.ok) return json(400, { error: nm.error });
+        await env.DB.prepare("UPDATE users SET name = ? WHERE id = ?").bind(nm.name, user.id).run();
+        return json(200, await describe(env, { ...user, name: nm.name }));
+      }
       if (path === "/api/me" && request.method === "PATCH") {
         const on = body.cloudSave ? 1 : 0;
         await env.DB.prepare("UPDATE users SET cloud_save = ? WHERE id = ?").bind(on, user.id).run();
@@ -83,6 +90,12 @@ export default {
         for (const t of ["user_data", "saved_resumes", "usage", "sessions", "login_codes", "identities"]) await env.DB.prepare("DELETE FROM " + t + " WHERE user_id = ?").bind(user.id).run();
         await env.DB.prepare("DELETE FROM email_codes WHERE email = ?").bind((user.email || "").toLowerCase()).run();
         await env.DB.prepare("DELETE FROM users WHERE id = ?").bind(user.id).run();
+        return json(200, { ok: true });
+      }
+      // "Clear my saved data": the record and every saved resume go; the account stays.
+      if (path === "/api/me/data" && request.method === "DELETE") {
+        await env.DB.prepare("DELETE FROM user_data WHERE user_id = ?").bind(user.id).run();
+        await env.DB.prepare("DELETE FROM saved_resumes WHERE user_id = ?").bind(user.id).run();
         return json(200, { ok: true });
       }
       if (path === "/api/me/data" && request.method === "GET") {
@@ -142,6 +155,7 @@ export default {
 
     // ----- Claude and PDF -----
     if (requireLogin(env) && !user) return json(401, { error: "login_required" });
+    if (path === "/api/claude" && request.method === "POST" && user && !user.name) return json(403, { error: "name_required" });
     if (path === "/api/claude" && request.method === "POST") return claude(body, env, user, cors, json);
     if (path === "/api/pdf" && request.method === "POST") return pdf(body, env, cors, json);
     return json(404, { error: "not_found" });
@@ -237,7 +251,8 @@ function cleanSaved(x, id) {
   const list = v => arr(v, 40).map(i => (typeof i === "string" ? s(i, 300) : i && typeof i === "object" ? Object.fromEntries(Object.entries(i).slice(0, 6).map(([k, val]) => [s(k, 30), typeof val === "number" || typeof val === "boolean" || val === null ? val : s(val, 600)])) : null)).filter(i => i !== null);
   const g = x.gap && typeof x.gap === "object" ? x.gap : {};
   return {
-    id, at: Number.isFinite(+x.at) ? +x.at : Date.now(), role: s(x.role, 160), company: s(x.company, 160), resume,
+    id, at: Number.isFinite(+x.at) ? +x.at : Date.now(), updated: Number.isFinite(+x.updated) ? +x.updated : undefined,
+    role: s(x.role, 160), company: s(x.company, 160), title: s(x.title, 120), jobLine: s(x.jobLine, 120), resume,
     changes: list(x.changes), cut: list(x.cut), warnings: list(x.warnings), findings: list(x.findings), yes: list(x.yes), suggestions: list(x.suggestions), added: list(x.added),
     gap: { role: s(g.role, 160), company: s(g.company, 160), required: list(g.required), preferred: list(g.preferred), tools: list(g.tools), keywords: list(g.keywords), matched: list(g.matched), possibly_true: list(g.possibly_true), not_true: list(g.not_true), strengthen: list(g.strengthen) },
     answers: x.answers && typeof x.answers === "object" ? Object.fromEntries(Object.entries(x.answers).slice(0, 40).map(([k, v]) => [s(k, 160), { yes: v && v.yes === true ? true : v && v.yes === false ? false : null, ev: s(v && v.ev, 300) }])) : {}

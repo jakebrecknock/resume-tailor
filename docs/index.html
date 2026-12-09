@@ -32,11 +32,17 @@
       <div class="work" id="work">
         <section class="panel" id="p0" aria-labelledby="h0" hidden>
           <div class="sec-head"><h2 tabindex="-1" id="h0">Home</h2></div>
+
+          <section class="hbase" aria-labelledby="hBaseTitle">
+            <h3 id="hBaseTitle">Your base resume</h3>
+            <div id="hBase"></div>
+            <div class="row" id="homeActions"></div>
+          </section>
           <p class="hint" id="homeHint">Everything you've made and everything the tool knows about you. Anything you add here is used the next time Claude writes a resume, only where it fits the job.</p>
-          <div class="row" id="homeActions"></div>
 
           <section class="hsec" aria-labelledby="hResTitle">
-            <h3 id="hResTitle">Your resumes</h3>
+            <h3 id="hResTitle">Resumes you've tailored</h3>
+            <div class="row add" id="pastFilterRow" hidden><label class="sr" for="pastFilter">Find a resume by job or company</label><input type="search" id="pastFilter" placeholder="Find by job or company" autocomplete="off"></div>
             <div id="pastList"></div>
           </section>
 
@@ -74,6 +80,11 @@
               <label class="f" for="hFact">The detail</label><textarea id="hFact" rows="2" placeholder="e.g. The script cut weekly report time from 3 hours to 20 minutes"></textarea>
               <div class="row"><button class="btn" id="hFactAdd" type="button">Add detail</button></div>
             </details>
+          </section>
+          <section class="hsec" aria-labelledby="hDataTitle">
+            <h3 id="hDataTitle">Your saved data</h3>
+            <p class="hint small" id="dataHint">Your resume, record and tailored resumes are kept in this browser.</p>
+            <div class="row"><button class="btn danger" id="clearSaved" type="button">Clear my saved data</button></div>
           </section>
           <p class="status" id="s0" role="status"></p>
         </section>
@@ -155,8 +166,8 @@
     </main>
   </div>
   <footer class="foot">
-    <p>Job postings are never stored on this site's server. If you sign in, your record and the resumes you make are remembered so the tool can build on them; you can turn that off. Claude's maker, Anthropic, deletes what it receives within 30 days.</p>
-    <p class="foot-links"><a href="privacy.html">Privacy</a><a href="terms.html">Terms</a><button class="linkish" id="clearAll" type="button">Clear this browser's data</button><span class="keys">Keys <kbd>1</kbd>–<kbd>4</kbd> switch steps, <kbd>H</kbd> goes home.</span></p>
+    <p>Job postings are never stored on this site's server. If you sign in, your record and the resumes you make are remembered so the tool can build on them; you can turn that off or clear it at any time. Claude's maker, Anthropic, deletes what it receives within 30 days.</p>
+    <p class="foot-links"><a href="privacy.html">Privacy</a><a href="terms.html">Terms</a><button class="linkish" id="clearAll" type="button">Clear my saved data</button><span class="keys">Keys <kbd>1</kbd>–<kbd>4</kbd> switch steps, <kbd>H</kbd> goes home.</span></p>
     <p class="credit">Made by <a href="https://jakebrecknock.com/">Jake Brecknock</a>. Resume layout from Jake Gutierrez's LaTeX template.</p>
   </footer>
 

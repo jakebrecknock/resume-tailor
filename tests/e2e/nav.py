@@ -145,10 +145,25 @@ with sync_playwright() as p:
     pg.go_back(); pg.wait_for_timeout(200); ok("Back from Home returns to the result", pg.is_visible("#p4"))
     ok("there is no website step", pg.locator('[data-go="5"]').count() == 0 and pg.locator("#p5").count() == 0)
 
+    # With several saved resumes, Home offers a search by job or company.
+    pg.evaluate("""() => { const s = JSON.parse(localStorage.getItem('resumeTailor.v1')); const r = s.result.resume;
+      s.history = [['Data Analyst', 'Acme'], ['Test Engineer', 'Boeing'], ['Process Intern', 'Acme'], ['Lab Tech', 'Mayo Clinic'], ['', '']].map(([role, company], i) => ({ id: 'rtest' + i, at: Date.now() - i * 1000, role, company, jobLine: i === 4 ? 'Summer Research Assistant, Biology Department' : '', resume: r }));
+      s.step = 0; localStorage.setItem('resumeTailor.v1', JSON.stringify(s)); }""")
+    pg.reload(); pg.wait_for_timeout(500); pg.click("#homeLink"); pg.wait_for_selector("#p0:not([hidden])")
+    wait_js(pg, "document.querySelectorAll('#pastList .past-row').length === 6")  # the five above plus the one on the account
+    ok("search appears once there are several saved resumes", pg.is_visible("#pastFilter"))
+    ok("a resume with no job or company in the posting is filed under the posting's first line", "Summer Research Assistant, Biology Department" in pg.inner_text("#pastList"))
+    allp = pg.inner_text("#pastList"); pg.fill("#pastFilter", "acme"); ok("search by company finds only those", pg.locator("#pastList .past-row").count() == 3, (allp, pg.inner_text("#pastList")))
+    pg.fill("#pastFilter", "test engineer"); ok("search by job title works", pg.locator("#pastList .past-row").count() == 1 and "Boeing" in pg.inner_text("#pastList"))
+    pg.fill("#pastFilter", "zzz"); ok("search with no match says so", "No saved resume matches" in pg.inner_text("#pastList"))
+    pg.fill("#pastFilter", ""); axe(pg, "home with saved resumes")
+    pg.click('[data-go="4"]')
+
     # Clearing asks twice and then really clears.
     pg.click("#clearAll"); ok("clear asks for a second press", "Press again" in pg.inner_text("#clearAll") and pg.is_visible("#p4"))
     pg.click("#clearAll"); pg.wait_for_timeout(200)
     ok("second press clears and returns to step 1", pg.is_visible("#p1") and pg.evaluate("JSON.parse(localStorage.getItem('resumeTailor.v1') || '{}').resume == null"))
+    ok("saved resumes are cleared too", pg.evaluate("(JSON.parse(localStorage.getItem('resumeTailor.v1') || '{}').history || []).length") == 0)
     ctx.close()
 
     # Phone: nothing scrolls sideways, buttons are big enough to tap, compare has tabs.

@@ -1,3 +1,4 @@
+import { cleanName } from "./names.js";
 // Sign-in by email code, or with Google or GitHub (OAuth 2.0 + PKCE); one-time login codes; bearer sessions.
 // One account can be reached by several methods: they are joined by verified email address.
 // Tokens are random 32-byte values; only their SHA-256 hashes are stored.
@@ -92,6 +93,8 @@ export const isAdmin = (env, email) => !!email && (env.ADMIN_EMAILS || "").toLow
 // email (so Google, GitHub and email all reach the same account), or makes a new one.
 async function upsertUser(env, provider, p) {
   const now = Date.now(), email = String(p.email || "").trim().slice(0, 200);
+  // A provider's name is kept only if it passes the same check as a typed one; otherwise the person is asked.
+  const nm = cleanName(String(p.name || "")), name = nm.ok ? nm.name : "";
   let u = null;
   const ident = await env.DB.prepare("SELECT user_id FROM identities WHERE provider = ? AND provider_id = ?").bind(provider, p.id).first();
   if (ident) u = await env.DB.prepare("SELECT * FROM users WHERE id = ?").bind(ident.user_id).first();
@@ -99,13 +102,13 @@ async function upsertUser(env, provider, p) {
   if (!u) {
     u = { id: crypto.randomUUID(), email, plan: isAdmin(env, email) ? "unlimited" : "free" };
     await env.DB.prepare("INSERT INTO users (id, provider, provider_id, email, name, plan, cloud_save, created_at, last_seen) VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?)")
-      .bind(u.id, provider, p.id, email, String(p.name || "").slice(0, 120), u.plan, now, now).run();
+      .bind(u.id, provider, p.id, email, name, u.plan, now, now).run();
   } else {
     // Keep the address the account was made with; fill in a name if we didn't have one.
     const keepEmail = u.email || email;
     const plan = isAdmin(env, keepEmail) ? "unlimited" : u.plan;
     await env.DB.prepare("UPDATE users SET email = ?, name = CASE WHEN name = '' THEN ? ELSE name END, plan = ?, last_seen = ? WHERE id = ?")
-      .bind(keepEmail, String(p.name || "").slice(0, 120), plan, now, u.id).run();
+      .bind(keepEmail, name, plan, now, u.id).run();
   }
   await env.DB.prepare("INSERT OR IGNORE INTO identities (provider, provider_id, user_id, created_at) VALUES (?, ?, ?, ?)").bind(provider, p.id, u.id, now).run();
   return u;

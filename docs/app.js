@@ -41,7 +41,10 @@ const ERR = {
   invalid_json: "Claude's answer came back in the wrong format. Press the button to try again.",
   truncated: "Claude's answer was cut off. Press the button to try again.",
   offline: "Couldn't reach the server. Check your connection and try again.",
-  upstream_error: "Something went wrong reaching Claude. Try again."
+  upstream_error: "Something went wrong reaching Claude. Try again.",
+  name_required: "Add your name to your account first.",
+  name_invalid: "Use your name in letters, 2 to 60 characters. Spaces, hyphens, apostrophes and periods are fine.",
+  name_not_allowed: "That name isn't allowed. Use your real name."
 };
 const authHeaders = () => (token ? { Authorization: "Bearer " + token } : {});
 async function api(path, { method = "GET", body } = {}) {
@@ -69,6 +72,7 @@ function failText(e) {
 // Streams Claude's reply; onText gets the whole text so far for the live preview.
 async function callClaude(task, data, { stopBtn, statusEl, label, onText }) {
   if (config.requireLogin && !me) { statusEl.className = "status err"; statusEl.textContent = ERR.login_required; openAccount(); return null; }
+  if (me && !me.user.name) { statusEl.className = "status err"; statusEl.textContent = ERR.name_required; openAccount(); return null; }
   const ctl = new AbortController();
   stopBtn.hidden = false; stopBtn.onclick = () => ctl.abort();
   statusEl.className = "status"; statusEl.textContent = label;
@@ -121,6 +125,7 @@ async function refreshMe() {
   if (!token) { me = null; renderAccount(); return; }
   try { me = await api("/api/me"); } catch (e) { if (e.code === "login_required") signedOut(); }
   renderAccount();
+  if (S.step === 0) renderHome();
 }
 function signedOut() { token = null; me = null; try { localStorage.removeItem(TOKEN); } catch {} renderAccount(); }
 async function pushProfile() {
@@ -166,11 +171,13 @@ async function handleLoginReturn() {
   if (!m && !err) return;
   history.replaceState(null, "", location.pathname + location.search);
   if (err) { setMsg(err[1] === "cancelled" ? "Sign-in was cancelled." : err[1] === "unverified" ? "That account's email isn't verified. Verify it, then try again." : "Sign-in didn't work. Try again.", true); return; }
-  try { const r = await api("/auth/exchange", { method: "POST", body: { code: m[1] } }); token = r.token; try { localStorage.setItem(TOKEN, token); } catch {} await refreshMe(); setMsg("Signed in. Your profile will be remembered."); await pullProfile(); }
+  try { const r = await api("/auth/exchange", { method: "POST", body: { code: m[1] } }); token = r.token; try { localStorage.setItem(TOKEN, token); } catch {} await refreshMe(); setMsg("Signed in. Your profile will be remembered."); askNameIfMissing(); await pullProfile(); }
   catch { setMsg("Sign-in didn't finish. Try again.", true); }
 }
 const loginUrl = id => API_BASE + "/auth/login?provider=" + encodeURIComponent(id) + "&return=" + encodeURIComponent(location.origin + location.pathname);
 function openAccount() { renderAccount(); const d = $("acct"); if (!d.open) d.showModal(); }
+// Every account has a name, so admins can tell people apart. New accounts are asked right after signing in.
+function askNameIfMissing() { if (me && !me.user.name) { openAccount(); const i = $("nameIn"); if (i) i.focus(); } }
 $("acctBtn").addEventListener("click", openAccount);
 $("acctClose").addEventListener("click", () => $("acct").close());
 // Email sign-in: send a code, then trade it for a session. emailFlow survives re-renders.
@@ -215,7 +222,7 @@ function wireEmail() {
       try {
         const r = await api("/auth/email/verify", { method: "POST", body: { email: emailFlow.email, code } });
         token = r.token; try { localStorage.setItem(TOKEN, token); } catch {}
-        emailFlow = null; await refreshMe(); $("acct").close(); setMsg("Signed in. Your profile will be remembered."); await pullProfile();
+        emailFlow = null; await refreshMe(); if (me && me.user.name) $("acct").close(); else renderAccount(); setMsg("Signed in. Your profile will be remembered."); await pullProfile();
       } catch (er) {
         $("codeGo").disabled = false; inp.select();
         emailMsg(er.code === "wrong_code" ? "That code isn't right." + (er.left ? " " + er.left + (er.left === 1 ? " try" : " tries") + " left." : "") : EMAIL_ERR[er.code] || "Sign-in didn't work. Try again.", true);
@@ -249,6 +256,22 @@ function renderAccount() {
     return;
   }
   const u = me.user, use = me.usage;
+  if (!u.name) {
+    b.innerHTML = "<form class='email-form' id='nameForm' novalidate><p><b>One more step: what's your name?</b></p><p class='dim small'>It labels your account" + (u.email ? " (" + h(u.email) + ")" : "") + ". It isn't added to any resume.</p>" +
+      "<label class='f' for='nameIn'>Your name</label><div class='email-row'><input type='text' id='nameIn' autocomplete='name' maxlength='60' placeholder='e.g. Alex Rivera' required><button class='btn btn-solid' type='submit' id='nameSave'>Save name</button></div>" +
+      "<p class='status' id='nameMsg' role='status' aria-live='polite'></p></form><div class='row'><button class='btn' id='logoutBtn' type='button'>Sign out</button></div>";
+    const nameMsg = (t, bad) => { $("nameMsg").className = "status" + (bad ? " err" : ""); $("nameMsg").textContent = t; };
+    $("nameForm").onsubmit = async e => {
+      e.preventDefault();
+      const name = $("nameIn").value.replace(/\s+/g, " ").trim();
+      if (name.length < 2 || name.length > 60 || !/^[\p{L}\p{M}][\p{L}\p{M}' .\u2019-]*$/u.test(name)) { nameMsg(ERR.name_invalid, true); $("nameIn").focus(); return; }
+      $("nameSave").disabled = true; nameMsg("Saving...");
+      try { me = await api("/api/me", { method: "PATCH", body: { name } }); renderAccount(); setMsg("Thanks, " + me.user.name.split(" ")[0] + ". You're signed in."); $("acct").close(); }
+      catch (er) { $("nameSave").disabled = false; nameMsg(ERR[er.code] || ERR.upstream_error, true); $("nameIn").focus(); }
+    };
+    $("logoutBtn").onclick = async () => { try { await api("/auth/logout", { method: "POST" }); } catch {} signedOut(); $("acct").close(); };
+    return;
+  }
   const pct = use.limit ? Math.min(100, Math.round((use.used / use.limit) * 100)) : 0;
   const METHOD = { email: "Email code", google: "Google", github: "GitHub" };
   b.innerHTML = "<p><b>" + h(u.name || u.email || "Signed in") + "</b><br><span class='dim'>" + (u.name ? h(u.email) + "<br>" : "") + "Signs in with " + h((u.methods || [u.provider]).map(m => METHOD[m] || m).join(", ")) + "</span></p>" +
@@ -388,7 +411,7 @@ function go(n, opt = {}) {
   if (n === 2) { renderSkills(); renderBank(); }
   if (n === 3) renderGap();
   if (n === 4) renderResult();
-  else showSheet(S.resume, "Your resume");
+  else showSheet(S.resume, n === 0 ? "Your base resume" : "Your resume");
   // When the person moved on, bring the new step's heading into view and give it focus.
   if (moved && !opt.replace) { const hd = $("p" + n).querySelector("h2"); if (hd.getBoundingClientRect().top < 0) hd.scrollIntoView({ block: "start" }); hd.focus({ preventScroll: true }); }
 }
@@ -399,12 +422,22 @@ $("steps").addEventListener("click", e => { const b = e.target.closest("[data-go
 /* ================= home ================= */
 // Past resumes (newest first) live in S.history; each one can be opened again in step 4.
 const HISTORY_MAX = 30;
+// Each saved resume is filed under its job and company. If Claude couldn't tell them from the posting,
+// the posting's first line stands in, and the person can rename it.
+function jobLine(job) {
+  const line = String(job || "").split(/\n/).map(x => x.trim()).find(Boolean) || "";
+  const t = line.replace(/^(job title|position|role)\s*:\s*/i, "");
+  return t.length > 70 ? t.slice(0, 67).replace(/\s+\S*$/, "") + "..." : t;
+}
+const pastName = it => it.title || it.role || it.jobLine || "Tailored resume";
+const pastCompany = it => (it.title ? "" : it.company || "");
+const pastFile = it => (it.company || it.title || it.role || it.jobLine || "").replace(/[^A-Za-z0-9]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 40);
 const newId = () => "r" + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
 function remember() {
   const R = S.result; if (!R) return;
   if (!R.id) { R.id = newId(); R.at = Date.now(); }
-  const g = S.gap || {};
-  const it = { id: R.id, at: R.at, updated: Date.now(), role: g.role || "", company: g.company || "", job: S.job || "", resume: R.resume, changes: R.changes, cut: R.cut, warnings: R.warnings, findings: R.findings, yes: R.yes, suggestions: R.suggestions, added: R.added, gap: g, answers: S.answers };
+  const g = S.gap || {}, prev = (S.history || []).find(x => x.id === R.id) || {};
+  const it = { id: R.id, at: R.at, updated: Date.now(), role: g.role || "", company: g.company || "", title: prev.title || "", jobLine: prev.jobLine || jobLine(S.job), job: S.job || "", resume: R.resume, changes: R.changes, cut: R.cut, warnings: R.warnings, findings: R.findings, yes: R.yes, suggestions: R.suggestions, added: R.added, gap: g, answers: S.answers };
   S.history = [it, ...(S.history || []).filter(x => x.id !== it.id)].slice(0, HISTORY_MAX);
   save(false); pushResume(it);
 }
@@ -428,17 +461,32 @@ function renderHome() {
   // What to do next, depending on how far the person has got.
   const acts = [];
   if (!S.resume) acts.push('<button class="btn btn-solid" type="button" data-home-go="1">Start with your resume</button>');
-  else {
-    acts.push('<button class="btn btn-solid" type="button" data-home-go="' + (S.verified.length ? 3 : 2) + '">Tailor for a new job</button>');
-    acts.push('<button class="btn" type="button" data-home-go="1">Update your base resume</button>');
-  }
+  else acts.push('<button class="btn btn-solid" type="button" data-home-go="' + (S.verified.length ? 3 : 2) + '">Tailor it for a new job</button>');
   $("homeActions").innerHTML = acts.join("");
   $("homeHint").textContent = S.resume ? "Everything you've made and everything the tool knows about you. Anything you add here is used the next time Claude writes a resume, only where it fits the job." : "Start by reading your resume. After that, this page keeps your resumes, skills and experience in one place.";
 
-  // Past resumes
+  // Your base resume comes first: everything else is built from it.
+  if (S.resume) {
+    $("hBase").innerHTML = '<div class="base"><div class="base-thumb" aria-hidden="true"><div class="sheet">' + sheetHTML(S.resume) + '</div></div><div class="base-info"><b class="base-name">' + h(S.resume.name || "Your resume") + '</b>' +
+      '<p class="dim small">Every tailored resume starts from this one. Nothing that isn\'t here or in your record gets added.</p>' +
+      '<div class="row"><button class="btn" type="button" data-home-go="1">Edit base resume</button><button class="btn" type="button" id="basePdfHome">Download PDF</button><button class="linkish" type="button" id="baseTexHome">Download .tex</button></div></div></div>';
+    $("basePdfHome").onclick = () => { tidy(S.resume); pdfButton($("basePdfHome"), S.resume, $("s0"), "Your base resume (PDF)"); };
+    $("baseTexHome").onclick = () => saveBlob(new Blob([buildTex(tidy(JSON.parse(J(S.resume))))], { type: "application/x-tex" }), fileBase() + "_Resume.tex");
+  } else $("hBase").innerHTML = '<p class="dim">You haven\'t added your resume yet. Start there: it becomes the base every tailored resume is built from.</p>';
+
+  // Resumes you've tailored, filed by job and company
   const hist = S.history || [];
-  $("pastList").innerHTML = hist.length ? '<ul class="past">' + hist.map(it => '<li class="past-row"><div class="past-main"><b>' + h(it.role || "Tailored resume") + "</b>" + (it.company ? '<span class="dim"> at ' + h(it.company) + "</span>" : "") + '<div class="dim small">Made ' + h(when(it.at)) + (it.updated && it.updated - it.at > 60000 ? ", edited " + h(when(it.updated)) : "") + '</div></div><div class="past-acts"><button class="btn" type="button" data-open="' + h(it.id) + '">Open</button><button class="btn" type="button" data-tex="' + h(it.id) + '">Download .tex</button><button class="linkish danger" type="button" data-del="' + h(it.id) + '">Delete</button></div></li>').join("") + "</ul>"
-    : '<p class="dim small">' + (S.resume ? "None yet. Each resume you tailor for a job is kept here so you can open it again." : "Resumes you tailor will be kept here.") + "</p>";
+  $("pastFilterRow").hidden = hist.length < 4;
+  const q = hist.length < 4 ? "" : $("pastFilter").value.trim().toLowerCase();
+  const shown = q ? hist.filter(it => [pastName(it), it.company, it.role, it.jobLine].join(" ").toLowerCase().includes(q)) : hist;
+  $("pastList").innerHTML = hist.length ? (shown.length ? '<ul class="past">' + shown.map(it => '<li class="past-row" data-id="' + h(it.id) + '"><div class="past-main"><b>' + h(pastName(it)) + "</b>" + (pastCompany(it) ? '<span class="dim"> at ' + h(pastCompany(it)) + "</span>" : "") + '<div class="dim small">Made ' + h(when(it.at)) + (it.updated && it.updated - it.at > 60000 ? ", edited " + h(when(it.updated)) : "") + '</div>' +
+      '<form class="ren-form" data-renform="' + h(it.id) + '" hidden><label class="sr" for="ren-' + h(it.id) + '">New name for this resume</label><div class="email-row"><input type="text" id="ren-' + h(it.id) + '" maxlength="120" value="' + h(pastName(it) + (pastCompany(it) ? " at " + pastCompany(it) : "")) + '"><button class="btn" type="submit">Save</button></div></form></div>' +
+      '<div class="past-acts"><button class="btn" type="button" data-open="' + h(it.id) + '">Open</button><button class="btn" type="button" data-tex="' + h(it.id) + '">Download .tex</button><button class="linkish" type="button" data-ren="' + h(it.id) + '" aria-label="Rename ' + h(pastName(it)) + '">Rename</button><button class="linkish danger" type="button" data-del="' + h(it.id) + '">Delete</button></div></li>').join("") + "</ul>"
+      : '<p class="dim small">No saved resume matches that.</p>')
+    : '<p class="dim small">' + (S.resume ? "None yet. Each resume you tailor is saved here under its job and company so you can open it again." : "Resumes you tailor will be saved here under their job and company.") + "</p>";
+
+  // Where the saved data lives, next to the button that clears it
+  $("dataHint").textContent = me && me.user.cloudSave ? "Your base resume, record and tailored resumes are kept in this browser and on your account, so they follow you to other devices. Clearing removes them from both; your account stays." : me ? "Your base resume, record and tailored resumes are kept in this browser only (Remember my profile is off). Clearing removes them." : "Your base resume, record and tailored resumes are kept in this browser only. Clearing removes them.";
 
   // Skills: the ones on the resume, then the ones you added (editable)
   const onRes = resumeSkills(), onSet = new Set(onRes.map(x => String(x).trim()));
@@ -463,11 +511,19 @@ function renderHome() {
   $("hFactAbout").innerHTML = opts.length ? opts.map(o => '<option value="' + h(o) + '">' + h(o) + "</option>").join("") : '<option value="">Add experience first</option>';
   $("hFactAdd").disabled = !opts.length;
 }
-$("homeActions").addEventListener("click", e => { const b = e.target.closest("[data-home-go]"); if (b) go(+b.dataset.homeGo); });
+for (const id of ["homeActions", "hBase"]) $(id).addEventListener("click", e => { const b = e.target.closest("[data-home-go]"); if (b) go(+b.dataset.homeGo); });
+$("pastFilter").addEventListener("input", renderHome);
+$("pastList").addEventListener("submit", e => {
+  const f = e.target.closest("[data-renform]"); if (!f) return; e.preventDefault();
+  const it = (S.history || []).find(x => x.id === f.dataset.renform); if (!it) return;
+  it.title = f.querySelector("input").value.replace(/\s+/g, " ").trim().slice(0, 120); it.updated = Date.now();
+  save(false); pushResume(it); renderHome(); homeMsg(it.title ? "Renamed." : "Name reset to the job and company.");
+});
 $("pastList").addEventListener("click", e => {
-  const o = e.target.closest("[data-open]"), t = e.target.closest("[data-tex]"), d = e.target.closest("[data-del]");
+  const o = e.target.closest("[data-open]"), t = e.target.closest("[data-tex]"), d = e.target.closest("[data-del]"), r = e.target.closest("[data-ren]");
+  if (r) { const f = $("pastList").querySelector('[data-renform="' + r.dataset.ren + '"]'); f.hidden = !f.hidden; if (!f.hidden) f.querySelector("input").select(); return; }
   if (o) openPast(o.dataset.open);
-  if (t) { const it = S.history.find(x => x.id === t.dataset.tex); if (it) saveBlob(new Blob([buildTex(tidy(JSON.parse(J(it.resume))))], { type: "application/x-tex" }), fileBase() + "_Resume" + (it.company ? "_" + it.company.replace(/[^A-Za-z0-9]+/g, "_") : "") + ".tex"); }
+  if (t) { const it = S.history.find(x => x.id === t.dataset.tex); if (it) saveBlob(new Blob([buildTex(tidy(JSON.parse(J(it.resume))))], { type: "application/x-tex" }), fileBase() + "_Resume" + (pastFile(it) ? "_" + pastFile(it) : "") + ".tex"); }
   if (d) { if (!d.dataset.sure) { d.dataset.sure = "1"; d.textContent = "Press again to delete"; return; } deletePast(d.dataset.del); }
 });
 $("hSkillAdd").addEventListener("click", () => {
@@ -835,10 +891,21 @@ for (const b of document.querySelectorAll("#cmp [data-side]")) b.addEventListene
 
 /* ================= chrome ================= */
 function setMsg(text, err) { $("sbMsg").textContent = text; $("sbMsg").classList.toggle("is-err", !!err); }
-for (const id of ["clearAll"]) $(id).addEventListener("click", () => {
-  const b = $(id);
-  if (b.dataset.sure) { try { localStorage.removeItem(KEY); } catch {} S = blank(); $("paste").value = ""; $("major").value = ""; $("fixBox").hidden = true; $("fileName").textContent = "The text is read in your browser."; b.textContent = "Clear this browser's data"; delete b.dataset.sure; for (const k of ["s0", "s1", "s2", "s3", "s4"]) $(k).textContent = ""; go(1); setMsg(me ? "Cleared this browser. Your saved profile is still on your account." : "Cleared."); }
-  else { b.dataset.sure = "1"; b.textContent = "Press again to clear this browser"; }
+// "Clear my saved data": this browser's copy, and the account's copy too when signed in. The account stays.
+async function clearSaved() {
+  let serverOk = true;
+  if (me) { clearTimeout(pushTimer); try { await api("/api/me/data", { method: "DELETE" }); } catch { serverOk = false; } }
+  try { localStorage.removeItem(KEY); } catch {}
+  S = blank(); $("paste").value = ""; $("major").value = ""; $("job").value = ""; $("fixBox").hidden = true; $("fileName").textContent = "The text is read in your browser.";
+  for (const k of ["s0", "s1", "s2", "s3", "s4"]) $(k).textContent = "";
+  go(1);
+  setMsg(!serverOk ? "Cleared this browser, but your account's copy couldn't be reached. Try again." : me ? "Cleared. Your resumes and record were deleted from this browser and your account." : "Cleared. Your resumes and record were deleted from this browser.", !serverOk);
+}
+for (const id of ["clearAll", "clearSaved"]) $(id).addEventListener("click", async () => {
+  const b = $(id), label = "Clear my saved data";
+  if (!b.dataset.sure) { b.dataset.sure = "1"; b.textContent = "Press again to delete your resumes and record"; setTimeout(() => { if (b.dataset.sure) { delete b.dataset.sure; b.textContent = label; } }, 6000); return; }
+  delete b.dataset.sure; b.textContent = label; b.disabled = true;
+  try { await clearSaved(); } finally { b.disabled = false; }
 });
 function applyTheme(t) {
   document.documentElement.dataset.theme = t;
@@ -868,6 +935,6 @@ renderAccount();
   try { config = await (await fetch(API_BASE + "/api/health")).json(); } catch { setMsg(ERR.offline, true); }
   if (!config.claude) setMsg(ERR.not_configured, true);
   await handleLoginReturn();
-  if (token && !me) { await refreshMe(); if (me) pullProfile(); }
+  if (token && !me) { await refreshMe(); if (me) { askNameIfMissing(); pullProfile(); } }
   renderAccount();
 })();
