@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Resume Tailor: the strongest true resume for each job</title>
   <meta name="description" content="Build a record of what you've actually done, paste a job posting, and get an honest gap report plus the strongest true one-page resume for that job, as a PDF.">
-  <meta name="theme-color" content="#ffffff">
+  <meta name="theme-color" content="#dcc38b">
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="Resume Tailor">
   <meta property="og:title" content="Resume Tailor: the strongest true resume for each job">
@@ -20,8 +20,7 @@
   <meta name="twitter:description" content="An honest gap report and the strongest true one-page resume for each job.">
   <meta name="twitter:image" content="https://jakebrecknock.com/resume-tailor/og.png">
   <link rel="preload" href="fonts/atkinson-hyperlegible-next-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="preload" href="fonts/schibsted-grotesk-latin-800-normal.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 32 32%27%3E%3Crect width=%2732%27 height=%2732%27 rx=%277%27 fill=%27%232340A8%27/%3E%3Cpath d=%27M9 7h10l4 4v14H9z%27 fill=%27%23fff%27/%3E%3Cpath d=%27M12 15h8M12 19h6%27 stroke=%27%232340A8%27 stroke-width=%271.8%27/%3E%3C/svg%3E">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 32 32%27%3E%3Cpath d=%27M2 7a2 2 0 0 1 2-2h8l3 3h13a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2z%27 fill=%27%23dcc38b%27 stroke=%27%230b0c0c%27 stroke-width=%272%27/%3E%3Cpath d=%27M8 14h16M8 19h11%27 stroke=%27%230b0c0c%27 stroke-width=%272%27/%3E%3C/svg%3E">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://cdnjs.cloudflare.com https://challenges.cloudflare.com; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob:; connect-src 'self' https://*.workers.dev https://*.jakebrecknock.com http://127.0.0.1:8787 http://localhost:8787; frame-src 'self' blob: https://challenges.cloudflare.com; worker-src 'self' blob:; base-uri 'self'; form-action 'self'">
   <link rel="stylesheet" href="styles.css">
   <script src="theme.js"></script>
@@ -121,6 +120,7 @@
           <div id="baseSpell"></div>
           <div class="grp-box" id="grp1" hidden></div>
           <div id="fixBox" hidden>
+            <div class="ct-box" id="ctBox1"></div>
             <label class="f" for="fix">Anything wrong in the preview?</label>
             <textarea id="fix" rows="3" placeholder="e.g. My title at the bookstore job was Shift Lead, not Cashier"></textarea>
             <div class="row"><button class="btn" id="fixBtn" type="button">Fix it</button><button class="btn" id="editBase" type="button" aria-expanded="false" aria-controls="baseEditor">Edit by hand</button><button class="btn" id="basePdf" type="button">Download as PDF</button><button class="btn btn-solid" id="to2" type="button">Looks right, next</button></div>

@@ -403,3 +403,117 @@ test("link preview: Open Graph tags point at a 1200 by 630 image that exists", (
   const png = fs.readFileSync(path.join(here, "..", "docs", "og.png"));
   assert.equal(png.readUInt32BE(16), 1200); assert.equal(png.readUInt32BE(20), 630);
 });
+
+// ---------- contact and links ----------
+import { MAX_LINES, MAX_LINKS, contactCounts, missingBasics, suggestLinks, capContact, contactUrl as cUrl } from "../docs/contact.js";
+test("contact lines: capped at five, three of them links, and the server drops extras in order", () => {
+  assert.equal(MAX_LINES, 5); assert.equal(MAX_LINKS, 3);
+  const many = [["email", "a@b.co"], ["phone", "555"], ["linkedin", "l"], ["github", "g"], ["website", "w"], ["other", "o"], ["location", "Madison, WI"]].map(([kind, text]) => ({ kind, text, url: "" }));
+  const capped = capContact(many);
+  assert.deepEqual(capped.map(c => c.kind), ["email", "phone", "linkedin", "github", "website"]);
+  const linksFirst = capContact([{ kind: "linkedin" }, { kind: "github" }, { kind: "website" }, { kind: "other" }, { kind: "email" }, { kind: "phone" }, { kind: "location" }]);
+  assert.deepEqual(linksFirst.map(c => c.kind), ["linkedin", "github", "website", "email", "phone"], "a fourth link is dropped, not a line");
+  const n = contactCounts(capped); assert.equal(n.lines, 5); assert.equal(n.links, 3); assert.equal(n.canAddLine, false); assert.equal(n.canAddLink, false);
+  assert.equal(contactCounts([{ kind: "email", text: "x" }]).canAddLink, true);
+  assert.equal(cUrl("location", "Madison, WI"), ""); assert.equal(cUrl("github", "github.com/x"), "https://github.com/x"); assert.equal(cUrl("email", "not an email"), "");
+});
+test("contact lines: email and LinkedIn are suggested, never required", () => {
+  assert.deepEqual(missingBasics([]), ["email", "linkedin"]);
+  assert.deepEqual(missingBasics([{ kind: "email", text: "a@b.co" }]), ["linkedin"]);
+  assert.deepEqual(missingBasics([{ kind: "email", text: "a@b.co" }, { kind: "linkedin", text: "linkedin.com/in/a" }]), []);
+  assert.deepEqual(missingBasics([{ kind: "linkedin", text: "  " }, { kind: "email", text: "a@b.co" }]), ["linkedin"], "a blank line doesn't count");
+});
+test("link suggestions come from the posting and the major, and stop at the cap", () => {
+  const kinds = o => suggestLinks(o).map(x => x.label);
+  assert.deepEqual(kinds({ posting: "Backend developer intern. Python, SQL and REST APIs." }), ["GitHub"]);
+  assert.deepEqual(kinds({ posting: "UX designer intern. Share a portfolio of your work." }), ["Portfolio"]);
+  assert.deepEqual(kinds({ posting: "Research assistant. Peer-reviewed publications a plus." }), ["Google Scholar or ORCID"]);
+  assert.deepEqual(kinds({ posting: "Manufacturing intern using SolidWorks for prototyping." }), ["Project portfolio"]);
+  assert.deepEqual(kinds({ posting: "Sales associate. Friendly and on time." }), [], "nothing when nothing fits");
+  assert.deepEqual(kinds({ posting: "Python developer", contact: [{ kind: "github", text: "github.com/a" }] }), [], "not what you already have");
+  assert.deepEqual(kinds({ posting: "", major: "Computer Science" }), ["GitHub"], "the major counts too");
+  const full = [{ kind: "linkedin", text: "l" }, { kind: "website", text: "w" }, { kind: "other", text: "o" }];
+  assert.deepEqual(kinds({ posting: "Python developer", contact: full }), [], "no suggestions once there are three links");
+  assert.equal(suggestLinks({ posting: "Python developer UX designer research publications SolidWorks", contact: [{ kind: "linkedin", text: "l" }] }).length, 2, "never more than the links left");
+  for (const x of suggestLinks({ posting: "Python developer UX designer research" })) assert.ok(!("text" in x) && !("url" in x), "suggests a kind, never a made-up address");
+});
+
+// ---------- fitting every layout to one page ----------
+import { countPages, FIT_LEVELS } from "../docs/latex.js";
+const pagesOf = (tex, extra = {}) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "rt"));
+  fs.writeFileSync(path.join(dir, "a.tex"), tex); for (const [n, t] of Object.entries(extra)) fs.writeFileSync(path.join(dir, n), t);
+  try { execFileSync("pdflatex", ["-interaction=nonstopmode", "-halt-on-error", "a.tex"], { cwd: dir, stdio: "ignore" }); } catch { return { err: true }; }
+  const pdf = fs.readFileSync(path.join(dir, "a.pdf"));
+  return { counted: countPages(pdf), real: +execFileSync("pdfinfo", [path.join(dir, "a.pdf")]).toString().match(/Pages:\s+(\d+)/)[1], text: execFileSync("pdftotext", [path.join(dir, "a.pdf"), "-"]).toString() };
+};
+const longer = (r, k) => { const c = JSON.parse(JSON.stringify(r)); const ex = c.sections.find(s => s.kind === "experience");
+  for (let i = 0; i < k; i++) ex.entries[i % ex.entries.length].bullets.push("Calibrated bench sensors number " + (i + 1) + " against a reference meter with an STM32 board, writing C firmware and Python scripts to log drift for the lab team."); return c; };
+test("fitting: the server can count pages, and a slightly long resume fits on one page in every layout", { skip: !hasTex && "pdflatex not installed" }, () => {
+  assert.equal(FIT_LEVELS, 3);
+  for (const t of TEMPLATES) {
+    const r = longer(R, 14);
+    let fitted = null;
+    for (let f = 0; f <= FIT_LEVELS && !fitted; f++) { const p = pagesOf(buildTex2(r, { template: t.id, fit: f }), { "fontawesome5.sty": FA_STUB }); assert.ok(!p.err, t.id + " fit " + f + " compiles"); assert.equal(p.counted, p.real, "page count matches pdfinfo"); if (p.real === 1) fitted = { f, p }; }
+    assert.ok(fitted, t.id + " fits on one page at some level");
+    const txt = fitted.p.text.replace(/\s+/g, " ");
+    for (let i = 1; i <= 14; i++) assert.ok(txt.includes("sensors number " + i + " "), t.id + ": tightening never drops a bullet (" + i + ")");
+  }
+});
+test("fitting: a short resume isn't tightened, a longer one is, and letters fit at every level", { skip: !hasTex && "pdflatex not installed" }, () => {
+  assert.equal(pagesOf(buildTex2(R, { fit: 0 })).real, 1);
+  const r = longer(R, 16);
+  assert.equal(pagesOf(buildTex2(r, { fit: 0 })).real, 2, "this one runs over without help");
+  assert.equal(pagesOf(buildTex2(r, { fit: FIT_LEVELS })).real, 1, "and fits once tightened");
+  // Too long even when tightened: the server refuses rather than hand back a page that runs off.
+  assert.equal(pagesOf(buildTex2(longer(R, 40), { template: "banking", fit: FIT_LEVELS }), { "fontawesome5.sty": FA_STUB }).real > 1, true);
+  const letter = { greeting: "Dear Hiring Manager,", paragraphs: Array(5).fill("I built a Python script that cleaned sensor logs from twelve production lines and flagged downtime for the shift leads, which cut the time they spent reading logs."), closing: "Sincerely," };
+  for (let f = 0; f <= FIT_LEVELS; f++) assert.equal(pagesOf(buildLetterTex(letter, R, { fit: f })).real, 1, "letter fit " + f);
+});
+test("layout picker thumbnails exist for every layout", () => {
+  for (const t of TEMPLATES) assert.ok(fs.statSync(new URL("../docs/layouts/" + t.id + ".png", import.meta.url)).size > 2000, t.id);
+});
+
+// ---------- cover letters that don't read as AI-written ----------
+import { aiWritingIssues, needsPolish, letterPlain } from "../docs/aiwriting.js";
+import { TASKS as P2 } from "../worker/src/prompts.js";
+test("AI-writing check: flags the usual tells, passes a plain letter", async () => {
+  const bad = letterPlain({ greeting: "Dear Hiring Manager,", paragraphs: ["I am writing to apply. Moreover, I am excited to leverage my robust skills to delve into this pivotal role."], closing: "Sincerely," });
+  const issues = await aiWritingIssues(bad);
+  const words = issues.map(i => i.text.toLowerCase()).join(" ");
+  for (const w of ["leverage", "robust", "delve"]) assert.ok(words.includes(w), w);
+  assert.ok(needsPolish(issues));
+  const good = "Dear Ms. Lee,\n\nThe intern role asks for Python and shop-floor work. At Northfield I wrote a Python script that cleaned sensor logs from 12 lines and flagged downtime.\n\nI'd like to talk about the role.\n\nSincerely,";
+  assert.equal(needsPolish(await aiWritingIssues(good)), false);
+});
+test("cover letter prompts carry the avoid-ai-writing rules, and polishing rewrites only flagged spans", () => {
+  const src = fs.readFileSync(new URL("../worker/src/prompts.js", import.meta.url), "utf8");
+  assert.match(src, /avoid-ai-writing/); assert.match(src, /Conor Bronsdon/);
+  const cover = JSON.stringify(P2.cover || ""); const polish = JSON.stringify(P2.polish || "");
+  assert.ok(cover.length > 0 && polish.length > 0, "cover and polish tasks exist");
+  assert.match(src, /This cover letter has phrasing that reads as AI-written/);
+  assert.ok(fs.existsSync(new URL("../docs/vendor/LICENSE-avoid-ai-writing.txt", import.meta.url)));
+});
+
+// ---------- the look: guard against the usual generated-site tells ----------
+test("styles keep the folder look and avoid generated-site tells", () => {
+  const css = fs.readFileSync(new URL("../docs/styles.css", import.meta.url), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+  const fams = new Set([...css.matchAll(/font-family:\s*"([^"]+)"/g)].map(m => m[1]));
+  assert.deepEqual([...fams], ["Atkinson Hyperlegible Next"], "one typeface");
+  assert.ok(!/(^|[^-])linear-gradient|radial-gradient|conic-gradient/.test(css), "no gradient washes (the busy bar's stripes are the only repeating pattern)");
+  assert.ok(!/background-clip:\s*text/.test(css), "no gradient text");
+  for (const [, r] of css.matchAll(/border-radius:\s*(\d+)px/g)) assert.ok(+r <= 7, "no pill or big rounded corners: " + r + "px");
+  for (const [, sh] of css.matchAll(/box-shadow:\s*([^;}]+)/g)) for (const part of sh.split(/,(?![^(]*\))/)) {
+    const nums = part.trim().replace(/color-mix\([^)]*\)|rgba?\([^)]*\)|var\([^)]*\)/g, "").match(/-?\d+(\.\d+)?px/g) || [];
+    if (part.includes("inset") || nums.length < 3) continue;
+    assert.ok(parseFloat(nums[2]) === 0, "hard-edged shadows only, no soft blur: " + part.trim());
+  }
+  assert.ok(!/#(6366f1|7c3aed|8b5cf6|a855f7|4f46e5)/i.test(css), "no purple or indigo accents");
+  assert.ok(!/content:\s*"\\?(2713|2714|2013|2022|25cf|2192|✓|•|→)/.test(css), "status marks are drawn, not typed glyphs");
+  assert.match(css, /prefers-reduced-motion: reduce/); assert.match(css, /forced-colors: active/);
+  assert.match(css, /:focus-visible \{ outline: 3px solid var\(--focus\)/, "one strong focus style");
+  assert.match(css, /--folder:/); assert.match(css, /\.tape button\.is-active/);
+  const html = fs.readFileSync(new URL("../docs/index.html", import.meta.url), "utf8");
+  assert.ok(!/schibsted/i.test(html), "no second font loaded");
+  assert.match(html, /<span class="sec-path">Step 1 of 4<\/span>/, "step count kept for screen readers");
+});

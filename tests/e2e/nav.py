@@ -220,7 +220,7 @@ with sync_playwright() as p:
     ok("the blank resume is in the usual student order", pg.evaluate("JSON.parse(localStorage.getItem('resumeTailor.v1')).resume.sections.map(s => s.title)") == ["Education", "Experience", "Projects", "Skills"])
     pg.click("#to2"); ok("you can't move on without a name and an entry", "Add your name" in pg.inner_text("#s1"))
     pg.fill('#baseEditor input[data-f="name"]', "Sam Lee")
-    pg.fill('#baseEditor input[data-f="ctext"][data-path="0"]', "sam@example.com")
+    pg.fill('#ctBox1 [data-ctext="0"]', "sam@example.com")
     pg.fill('#baseEditor input[data-f="heading"][data-path="1.0"]', "Corner Cafe")
     pg.fill('#baseEditor input[data-f="subheading"][data-path="1.0"]', "Barista")
     pg.fill('#baseEditor input[data-f="date"][data-path="1.0"]', "Jan 2023 - Dec 2023")

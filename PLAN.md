@@ -26,6 +26,12 @@ This file is at the repo root, outside `docs/`, so it isn't published on the sit
 16. **Report a problem.** A form on the site (with Turnstile) that sends the report to Jake through the Worker and Resend. Jake's address is a Worker secret, never in the page, so users never see it. Rate-limited so reports can't use up the free 100 emails a day that sign-in codes also need.
 17. **Sign-in emails land in the inbox.** Add a DMARC record (free, one DNS line) next to the SPF and DKIM records Resend already uses.
 
+## Built (December 9, 2026, second round)
+- **Contact and links** on step 1, Home and the result: 5 lines at most, 3 of them links; email and LinkedIn strongly suggested, not required; link suggestions from the posting and major, never invented.
+- **Cover letters** follow avoid-ai-writing (Conor Bronsdon, MIT): its rules in the prompt, its detector on every draft, a targeted rewrite of flagged spans, and flags on what the person types.
+- **Every layout fits one page:** the Worker tightens spacing in up to three steps and refuses a layout that still runs over; the picker shows page proofs.
+- **Visual overhaul:** the manila folder and plain-form look (see README, Look). Guarded by a unit test against generated-site tells.
+
 ## Jake's own steps (not code)
 - **Turn on the new pieces:** set the secrets `ALERT_EMAIL`, `TURNSTILE_SITE_KEY` and `TURNSTILE_SECRET`, apply the new migration, add the DMARC record, and copy the CI workflow (README, Setup steps 5 to 7, and GitHub Actions).
 - **Move the Worker to api.jakebrecknock.com (optional, free, no slowdown).** Needs jakebrecknock.com's DNS moved to Cloudflare's free plan: change the nameservers at Squarespace, and check that every record (GitHub Pages, Resend, any email) came across first. Then the Worker gets a custom domain in its settings. Claude gives step-by-step instructions when Jake is ready.

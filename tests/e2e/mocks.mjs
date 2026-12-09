@@ -5,8 +5,9 @@ import { execFileSync } from "node:child_process";
 const here = path.dirname(new URL(import.meta.url).pathname);
 const R = JSON.parse(fs.readFileSync(path.join(here, "..", "sample.json"), "utf8"));
 const LONG = JSON.parse(JSON.stringify(R));
-// The server keeps at most 12 bullets per entry, so make them long enough to overflow a page.
-LONG.sections[1].entries.forEach(e => { const b = e.bullets.slice(); for (let i = 0; i < 5; i++) e.bullets.push(...b.map(x => x + ", and wrote up each step so the next shift could repeat it without help (" + (i + 2) + ")")); });
+// The server keeps at most 12 bullets per entry, so make them long enough to overflow a page even with
+// the tightest spacing: this one has to be trimmed.
+LONG.sections[1].entries.forEach(e => { const b = e.bullets.slice(); for (let i = 0; i < 5; i++) e.bullets.push(...b.map(x => x + ", and wrote up each step so the next shift could repeat it without help, then walked two new technicians through the write-up on the floor and fixed the parts they found unclear (" + (i + 2) + ")")); });
 LONG.sections[1].entries[0].bullets[0] = "Automated sensor-log cleanup in Python and Tableau for 12 production lines, cutting downtime 35%";
 LONG.sections[3].rows[0].items.unshift("Kubernetes");
 LONG.sections[2].entries.unshift({ heading: "Wind Tunnel Rig", subheading: "Builder", date: "Fall 2025", location: "", tools: "Arduino", bullets: ["Built a small wind tunnel with an Arduino airspeed sensor for a fluids class"] });
@@ -19,7 +20,9 @@ const FIX = {
   "Here is a tailored one-page resume": { resume: { ...R, sections: R.sections.map(s => s.kind === "skills" ? { ...s, rows: [{ ...s.rows[0], items: [...s.rows[0].items, "Statistical process control"] }, ...s.rows.slice(1)] } : s) }, changes: [{ change: "Added statistical process control to Skills.", why: "You confirmed it." }], cut: [] },
   "This resume runs": { resume: R, cut: ["Repeated bullets"] },
   // Skill groups: one invented skill (dropped by the page), two skills left out (asked about), one unsure, one soft.
-  "Write their cover letter": { greeting: "Dear Hiring Manager,", paragraphs: ["The Manufacturing Engineering Intern role at Acme asks for Python and hands-on work on production lines, which is what I did at Northfield Manufacturing.", "At Northfield I built a Python script to clean sensor logs from 12 production lines and flag downtime, and I measured part tolerances with calipers and logged them in Excel for the quality team.", "I also led a team of 4 to design a solar-powered utility cart in SolidWorks, and I set up Kubernetes for 45 servers.", "I'd welcome the chance to talk about the internship."], closing: "Sincerely," },
+  // The first draft has phrasing that reads as AI-written; the page sends it back through "polish".
+  "Write their cover letter": { greeting: "Dear Hiring Manager,", paragraphs: ["I am writing to apply for the Manufacturing Engineering Intern role at Acme. Moreover, I am excited to leverage my robust skills on production lines, which is what I did at Northfield Manufacturing.", "At Northfield I built a Python script to clean sensor logs from 12 production lines and flag downtime, and I measured part tolerances with calipers and logged them in Excel for the quality team.", "I also led a team of 4 to design a solar-powered utility cart in SolidWorks, and I set up Kubernetes for 45 servers.", "I'd welcome the chance to talk about the internship."], closing: "Sincerely," },
+  "This cover letter has phrasing that reads as AI-written": { greeting: "Dear Hiring Manager,", paragraphs: ["The Manufacturing Engineering Intern role at Acme asks for Python and hands-on work on production lines, which is what I did at Northfield Manufacturing.", "At Northfield I built a Python script to clean sensor logs from 12 production lines and flag downtime, and I measured part tolerances with calipers and logged them in Excel for the quality team.", "I also led a team of 4 to design a solar-powered utility cart in SolidWorks, and I set up Kubernetes for 45 servers.", "I'd welcome the chance to talk about the internship."], closing: "Sincerely," },
   "wants their resume's Skills section grouped": { groups: [{ label: "Languages", items: ["Python", "MATLAB"] }, { label: "Software", items: ["Excel", "SolidWorks", "Fusion 360"] }, { label: "Lab Equipment", items: ["Calipers"] }], unsure: [{ skill: "Arduino", options: ["Software", "Lab Equipment"] }], soft: ["Public speaking"] },
 };
 const log = m => fs.appendFileSync(path.join(here, "calls.log"), m + "\n");

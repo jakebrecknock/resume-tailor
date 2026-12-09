@@ -10,7 +10,8 @@ import { buildTex } from "../../docs/latex.js";
 import { startLogin, finishLogin, exchangeCode, currentUser, logout, providers, isAdmin, emailLoginOn, emailStart, emailVerify } from "./auth.js";
 import { count, clientEvent, adminApi } from "./admin.js";
 import { botCheck, turnstileOn, report, alert, dailyCheck } from "./ops.js";
-import { TEMPLATES, buildLetterTex } from "../../docs/latex.js";
+import { TEMPLATES, buildLetterTex, FIT_LEVELS, countPages } from "../../docs/latex.js";
+import { capContact } from "../../docs/contact.js";
 
 const MAX_BODY = 250_000;
 const DAY = 24 * 3600 * 1000;
@@ -26,6 +27,7 @@ export default {
       "Access-Control-Allow-Methods": "GET, POST, PATCH, PUT, DELETE, OPTIONS",
       "Access-Control-Allow-Headers": "Content-Type, Authorization",
       "Access-Control-Max-Age": "86400",
+      "Access-Control-Expose-Headers": "X-Pages, X-Fit",
       "Vary": "Origin"
     };
     const json = (status, body) => new Response(JSON.stringify(body), { status, headers: { ...cors, "Content-Type": "application/json", "Cache-Control": "no-store" } });
@@ -48,9 +50,10 @@ export default {
     const user = await currentUser(env, request);
 
     // Rate-limit the endpoints that cost money or do sign-in work; account reads are cheap.
-    if (env.LIMITER && ["/api/claude", "/api/pdf", "/auth/exchange", "/api/event", "/auth/email/start", "/auth/email/verify", "/api/report"].includes(path)) {
+    const limiter = path === "/api/pdf" ? env.PDF_LIMITER || env.LIMITER : env.LIMITER;
+    if (limiter && ["/api/claude", "/api/pdf", "/auth/exchange", "/api/event", "/auth/email/start", "/auth/email/verify", "/api/report"].includes(path)) {
       const key = (user ? "u:" + user.id : "ip:" + (request.headers.get("CF-Connecting-IP") || "local")) + ":" + path;
-      const { success } = await env.LIMITER.limit({ key });
+      const { success } = await limiter.limit({ key });
       if (!success) { await count(env, "error", "rate_limited"); return json(429, { error: "rate_limited" }); }
     }
 
@@ -288,7 +291,7 @@ function cleanResume(r) {
   if (!r || typeof r !== "object") return null;
   return {
     name: s(r.name, 120),
-    contact: arr(r.contact, 8).map(c => ({ kind: s(c && c.kind, 20), text: s(c && c.text, 120), url: s(c && c.url, 300) })),
+    contact: capContact(arr(r.contact, 20).map(c => ({ kind: s(c && c.kind, 20), text: s(c && c.text, 120), url: s(c && c.url, 300) }))),
     sections: arr(r.sections, 12).map(x => ({
       kind: s(x && x.kind, 20), title: s(x && x.title, 80),
       rows: arr(x && x.rows, 10).map(w => ({ label: s(w && w.label, 80), items: arr(w && w.items, 60).map(i => s(i, 80)) })),
@@ -297,24 +300,40 @@ function cleanResume(r) {
   };
 }
 
-async function pdf(body, env, cors, json) {
-  const r = cleanResume(body && body.resume);
-  if (!r) return json(400, { error: "bad_request" });
-  const template = TEMPLATES.some(t => t.id === body.template) ? body.template : "jake";
-  // The .tex is built here from resume JSON (and letter text), so this endpoint can't compile arbitrary LaTeX.
-  const letter = body.letter && typeof body.letter === "object" ? cleanLetter(body.letter) : null;
-  const tex = letter ? buildLetterTex(letter, r, { template, date: String(body.date || "").slice(0, 40) }) : buildTex(r, { template });
+async function compileTex(env, tex) {
   const form = new FormData();
   form.append("filename[]", "document.tex");
   form.append("filecontents[]", tex);
   form.append("engine", "pdflatex");
   form.append("return", "pdf");
-  let res;
-  try { res = await fetch(env.COMPILE_URL || "https://texlive.net/cgi-bin/latexcgi", { method: "POST", body: form }); }
-  catch { await count(env, "error", "compile_unavailable"); return json(502, { error: "compile_unavailable" }); }
+  const res = await fetch(env.COMPILE_URL || "https://texlive.net/cgi-bin/latexcgi", { method: "POST", body: form });
   const type = res.headers.get("Content-Type") || "";
-  if (res.ok && type.includes("pdf")) { await count(env, "use", "pdf"); return new Response(res.body, { status: 200, headers: { ...cors, "Content-Type": "application/pdf", "Cache-Control": "no-store" } }); }
-  await count(env, "error", "compile_failed");
-  const log = (await res.text()).slice(-3000);
-  return json(422, { error: "compile_failed", log });
+  if (res.ok && type.includes("pdf")) return { pdf: new Uint8Array(await res.arrayBuffer()) };
+  return { log: (await res.text()).slice(-3000) };
+}
+// Builds the .tex here from resume JSON (and letter text), so this endpoint can't compile arbitrary LaTeX.
+// Every layout is fitted to one page: compile, count pages, tighten a step (see FIT_LEVELS in latex.js) and
+// try again. If even the tightest step runs over, say so rather than hand back a page that runs off.
+async function pdf(body, env, cors, json) {
+  const r = cleanResume(body && body.resume);
+  if (!r) return json(400, { error: "bad_request" });
+  const template = TEMPLATES.some(t => t.id === body.template) ? body.template : "jake";
+  const letter = body.letter && typeof body.letter === "object" ? cleanLetter(body.letter) : null;
+  const date = String(body.date || "").slice(0, 40);
+  let last = null;
+  for (let fit = 0; fit <= FIT_LEVELS; fit++) {
+    const tex = letter ? buildLetterTex(letter, r, { template, date, fit }) : buildTex(r, { template, fit });
+    let out;
+    try { out = await compileTex(env, tex); }
+    catch { await count(env, "error", "compile_unavailable"); return json(502, { error: "compile_unavailable" }); }
+    if (!out.pdf) { await count(env, "error", "compile_failed"); return json(422, { error: "compile_failed", log: out.log }); }
+    const pages = countPages(out.pdf);
+    last = { pages, fit };
+    if (pages <= 1) {
+      await count(env, "use", "pdf");
+      return new Response(out.pdf, { status: 200, headers: { ...cors, "Content-Type": "application/pdf", "Cache-Control": "no-store", "X-Pages": String(pages), "X-Fit": String(fit) } });
+    }
+  }
+  await count(env, "error", "too_long");
+  return json(422, { error: "too_long", pages: last.pages, template });
 }

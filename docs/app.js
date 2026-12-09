@@ -7,6 +7,8 @@ import { compareResumes } from "./compare.js";
 import { zipFiles } from "./zip.js";
 import { resumeDocx, letterDocx } from "./docx.js";
 import { spellCheck, replaceWord, letterWords, spellCheckText } from "./spell.js";
+import { aiWritingIssues, needsPolish, letterPlain, issueFindings } from "./aiwriting.js";
+import { MAX_LINES, MAX_LINKS, KINDS as CONTACT_KINDS, PLACEHOLDER, isLink, contactCounts, missingBasics, suggestLinks, contactUrl } from "./contact.js";
 import { mountEditor, tidy, blankResume } from "./editor.js";
 import { API_BASE } from "./config.js";
 
@@ -39,9 +41,11 @@ let baseShadow = J(S.resume ?? null), lastEdit = 0;
 function noteBase(label) {
   const now = J(S.resume ?? null);
   if (now === baseShadow) return;
-  const burst = label === "your edits" && Date.now() - lastEdit < 2500 && S.undo.length && S.undo[S.undo.length - 1].label === "your edits";
+  // A burst of typing (in the editor or a contact line) is one step.
+  const typing = label === "your edits" || label === "contact details";
+  const burst = typing && Date.now() - lastEdit < 2500 && S.undo.length && S.undo[S.undo.length - 1].label === label;
   if (!burst) { S.undo.push({ r: baseShadow, label }); if (S.undo.length > 25) S.undo.shift(); }
-  if (label === "your edits") lastEdit = Date.now();
+  if (typing) lastEdit = Date.now();
   S.redo = []; baseShadow = now; renderUndo();
 }
 function undoBase(dir) {
@@ -155,8 +159,10 @@ async function callClaude(task, data, { stopBtn, statusEl, label, onText }) {
 
 async function compilePdf(resume, { template = "jake", letter = null, date = "" } = {}) {
   const res = await fetch(API_BASE + "/api/pdf", { method: "POST", headers: { "Content-Type": "application/json", ...authHeaders() }, body: J({ resume, template, letter, date }) });
-  if (!res.ok) { let b = {}; try { b = await res.json(); } catch {} throw { code: b.error || "compile_failed" }; }
-  return await res.blob();
+  if (!res.ok) { let b = {}; try { b = await res.json(); } catch {} throw { code: b.error || "compile_failed", pages: b.pages }; }
+  const blob = await res.blob();
+  blob.fit = parseInt(res.headers.get("X-Fit") || "0", 10) || 0; // how far the server tightened spacing to fit one page
+  return blob;
 }
 const okResume = r => r && typeof r === "object" && Array.isArray(r.sections) && typeof r.name === "string";
 
@@ -528,8 +534,9 @@ function renderHome() {
     $("hBase").innerHTML = '<div class="base"><div class="base-thumb" aria-hidden="true"><div class="sheet">' + sheetHTML(S.resume) + '</div></div><div class="base-info"><b class="base-name">' + h(S.resume.name || "Your resume") + '</b>' +
       '<p class="dim small">Every tailored resume starts from this one. Nothing that isn\'t here or in your record gets added.</p>' +
       '<div class="row"><button class="btn" type="button" data-home-go="1">Edit base resume</button><button class="btn" type="button" id="basePdfHome">Download PDF</button><button class="linkish" type="button" id="baseTexHome">Download .tex</button></div>' +
-      '<div class="row undo-row"><button class="btn" id="undo0" type="button" data-undo="-1">Undo</button><button class="btn" id="redo0" type="button" data-undo="1">Redo</button></div></div></div>';
+      '<div class="row undo-row"><button class="btn" id="undo0" type="button" data-undo="-1">Undo</button><button class="btn" id="redo0" type="button" data-undo="1">Redo</button></div></div></div><div class="ct-box" id="ctBox0"></div>';
     $("basePdfHome").onclick = () => { tidy(S.resume); pdfButton($("basePdfHome"), S.resume, $("s0"), "Your base resume (PDF)"); };
+    mountContact("0");
     $("baseTexHome").onclick = () => saveBlob(new Blob([buildTex(tidy(JSON.parse(J(S.resume))))], { type: "application/x-tex" }), fileBase() + "_Resume.tex");
   } else $("hBase").innerHTML = '<p class="dim">You haven\'t added your resume yet. Start there: it becomes the base every tailored resume is built from.</p>';
 
@@ -641,6 +648,7 @@ drop.addEventListener("drop", e => { e.preventDefault(); drop.classList.remove("
 $("paste").addEventListener("input", e => { S.text = e.target.value; save(false); });
 $("major").addEventListener("input", e => { S.major = e.target.value; save(false); });
 function renderReadChecks() {
+  mountContact("1");
   const f = S.resume && S.text ? checkExtraction(S.text, S.resume) : [];
   $("readChecks").innerHTML = findingsHTML(f, f.length ? "Compare these with your original" : "");
   // Structure worth fixing before tailoring, whether the resume came from a PDF or was started here.
@@ -711,6 +719,64 @@ $("to2").addEventListener("click", () => {
   S.resume = t; noteBase("removing blank lines"); save(true); remountBaseEditor();
   go(2);
 });
+
+/* ================= contact and links ================= */
+// The line under the name. Email and LinkedIn are strongly suggested, never required; at most five lines,
+// three of them links; links worth adding are suggested from the posting and the major, never added for you.
+const kindName = k => (CONTACT_KINDS.find(x => x[0] === k) || [k, "Link"])[1];
+function contactHTML(r, where, posting) {
+  const c = r.contact || (r.contact = []), n = contactCounts(c), miss = missingBasics(c), sugg = suggestLinks({ posting, major: S.major || "", contact: c });
+  const rows = c.map((x, i) => '<div class="ct-row"><label class="sr" for="ck' + where + i + '">What line ' + (i + 1) + ' is</label><select id="ck' + where + i + '" data-ckind="' + i + '">' +
+      CONTACT_KINDS.map(([k, lab]) => '<option value="' + k + '"' + (k === x.kind ? " selected" : "") + ">" + lab + "</option>").join("") + "</select>" +
+      '<label class="sr" for="ct' + where + i + '">' + h(kindName(x.kind)) + '</label><input type="text" id="ct' + where + i + '" data-ctext="' + i + '" value="' + h(x.text) + '" placeholder="' + h(PLACEHOLDER[x.kind] || "") + '" maxlength="120" autocomplete="off" spellcheck="false">' +
+      '<button class="linkish danger" type="button" data-cdel="' + i + '" aria-label="Remove ' + h(kindName(x.kind)) + (x.text ? " " + h(x.text) : "") + '">Remove</button></div>').join("");
+  const note = miss.length ? '<div class="ct-note"><p><b>Add ' + miss.map(kindName).join(" and ") + ".</b> Recruiters look for an email address and a LinkedIn profile first. Leave them off only if you have a reason to.</p><div class=\"row\">" +
+      miss.filter(k => k === "email" ? n.canAddLine : n.canAddLink).map(k => '<button class="btn" type="button" data-cadd="' + k + '">Add ' + kindName(k) + "</button>").join("") + "</div></div>" : "";
+  const sg = sugg.length ? '<div class="ct-sugg"><p><b>' + (posting ? "Worth adding for this job" : "Worth adding for your field") + '</b></p><ul>' + sugg.map(x => '<li><button class="btn" type="button" data-cadd="' + x.kind + '">Add ' + h(x.label) + '</button><span class="dim small">' + h(x.why) + "</span></li>").join("") + "</ul></div>" : "";
+  const add = '<div class="row">' + (n.canAddLine ? '<button class="linkish" type="button" data-cadd="">Add a line</button>' : '<span class="dim small">That\'s the most that fit. Remove a line to add another.</span>') + "</div>";
+  return { rows, aside: note + sg + add };
+}
+// where: "1" (step 1), "0" (Home) or "4" (the result, which also updates the tailored copy).
+function mountContact(where, asideOnly = false) {
+  const box = $("ctBox" + where); if (!box || !S.resume) { if (box) box.innerHTML = ""; return; }
+  const posting = where === "4" ? S.job || "" : "";
+  const { rows, aside } = contactHTML(S.resume, where, posting);
+  // While typing, only the reminders below the lines change, so a click on Remove is never lost to a redraw.
+  if (asideOnly && box.querySelector(".ct-aside")) { box.querySelector(".ct-aside").innerHTML = aside; return; }
+  box.innerHTML = '<h3>Contact and links</h3><p class="dim small">The line under your name. Up to ' + MAX_LINES + " lines, at most " + MAX_LINKS + ' of them links.</p><div class="ct-rows">' + rows + '</div><div class="ct-aside">' + aside + "</div>";
+}
+let contactTimer = null;
+function contactChanged(where, structural) {
+  noteBase(structural ? "a contact line" : "contact details"); save(true); showSheet(S.resume, "Your resume");
+  mountContact(where, !structural);
+  if (where === "4" && S.result) {
+    S.result.resume.contact = JSON.parse(J(S.resume.contact));
+    clearTimeout(contactTimer); contactTimer = setTimeout(() => { remember(); if ($("texOut")) $("texOut").textContent = buildTex(tidy(JSON.parse(J(S.result.resume))), { template: S.result.template || "jake" }); makePdf(S.result); }, 900);
+  }
+}
+for (const where of ["0", "1", "4"]) {
+  document.addEventListener("input", e => { const box = e.target.closest("#ctBox" + where); if (!box) return; const i = e.target.dataset.ctext; if (i == null) return; const c = S.resume.contact[+i]; c.text = e.target.value; c.url = contactUrl(c.kind, c.text); contactChanged(where, false); });
+  document.addEventListener("change", e => {
+    const box = e.target.closest("#ctBox" + where); if (!box) return;
+    const i = e.target.dataset.ckind;
+    if (i != null) {
+      const c = S.resume.contact[+i], others = S.resume.contact.filter((x, j) => j !== +i && isLink(x.kind)).length;
+      if (isLink(e.target.value) && !isLink(c.kind) && others >= MAX_LINKS) { e.target.value = c.kind; ctMsg(where, "That's already " + MAX_LINKS + " links, the most that fit. Remove one first."); return; }
+      c.kind = e.target.value; c.url = contactUrl(c.kind, c.text); contactChanged(where, true); return;
+    }
+  });
+  document.addEventListener("click", e => {
+    const box = e.target.closest("#ctBox" + where); if (!box) return;
+    const add = e.target.closest("[data-cadd]"), del = e.target.closest("[data-cdel]");
+    if (del) { S.resume.contact.splice(+del.dataset.cdel, 1); contactChanged(where, true); return; }
+    if (!add) return;
+    const n = contactCounts(S.resume.contact), kind = add.dataset.cadd || (n.canAddLink ? "website" : "phone");
+    if (!n.canAddLine || (isLink(kind) && !n.canAddLink)) { ctMsg(where, "That's the most lines that fit. Remove one to add another."); return; }
+    S.resume.contact.push({ kind, text: "", url: "" }); contactChanged(where, true);
+    const ins = $("ctBox" + where).querySelectorAll("[data-ctext]"); ins[ins.length - 1].focus();
+  });
+}
+function ctMsg(where, t) { const id = where === "0" ? "s0" : where === "4" ? "s4" : "s1"; $(id).className = "status err"; $(id).textContent = t; }
 
 /* ================= skill groups ================= */
 // Claude suggests groups for the skills on the base resume and the ones in the record; the person
@@ -929,16 +995,30 @@ function finish(t, yes, prevCut, sameResume) {
 
 /* ================= step 4: result ================= */
 let pdfBlob = null;
-async function makePdf(R) {
+// Every layout comes back as one page: the server tightens spacing a step at a time (never drops content)
+// and refuses a layout that would still run over, so no PDF here ever runs off the page.
+async function makePdf(R, note = "") {
   $("s4").className = "status"; $("s4").textContent = "Compiling your PDF...";
   $("dlPdf").disabled = true;
+  const tpl = TEMPLATES.find(t => t.id === (R.template || "jake")) || TEMPLATES[0];
   try {
-    const tpl = TEMPLATES.find(t => t.id === (R.template || "jake")) || TEMPLATES[0];
     pdfBlob = await compilePdf(R.resume, { template: tpl.id });
-    R.pages = await showPdf(pdfBlob, "Tailored resume, " + tpl.name + " (PDF)"); save(false);
-    $("s4").textContent = (tpl.id === "jake" ? "" : tpl.name + ": ") + (R.pages === 1 ? "PDF ready: one page." : "PDF ready, but it runs to " + R.pages + " pages" + (tpl.id === "jake" ? "." : " in this layout. Trim it, or pick another layout.")); $("dlPdf").disabled = false;
-    $("trimBox").hidden = R.pages <= 1;
+    R.pages = await showPdf(pdfBlob, "Tailored resume, " + tpl.name + " (PDF)"); R.fit = pdfBlob.fit; save(false);
+    $("s4").className = note ? "status err" : "status";
+    $("s4").textContent = (note ? note + " " : "") + (tpl.id === "jake" ? "" : tpl.name + ": ") + "PDF ready: one page." + (pdfBlob.fit ? " Spacing was tightened slightly to fit." : ""); $("dlPdf").disabled = false;
+    $("trimBox").hidden = true;
   } catch (e) {
+    if (e && e.code === "too_long") {
+      pdfBlob = null; R.pages = e.pages || 2; showSheet(R.resume, "Tailored resume");
+      if (tpl.id !== "jake") {
+        // This layout is roomier than Jake's. Go back to the default, which fits more, and say why.
+        R.tooLong = (R.tooLong || []).filter(x => x && x.id !== tpl.id).concat({ id: tpl.id, lines: estLines(R.resume) });
+        R.template = "jake"; save(false); remember(); renderTplPicker(R);
+        return makePdf(R, tpl.name + " can't fit this resume on one page, even with tighter spacing. Switched back to Jake's Resume.");
+      }
+      $("s4").className = "status err"; $("s4").textContent = (note ? note + " " : "") + "This runs to " + R.pages + " pages, even with tighter spacing. Trim it to get a one-page PDF.";
+      $("trimBox").hidden = false; return;
+    }
     report(e && e.code === "compile_failed" ? "compile_failed" : "pdf_render_failed");
     pdfBlob = null; showSheet(R.resume, "Tailored resume");
     $("s4").className = "status err"; $("s4").textContent = "Couldn't compile the PDF right now. The .tex download and Overleaf still work.";
@@ -954,6 +1034,16 @@ function notesHTML(notes) {
     groups.map(n => "<li><b>New skill group" + (n.label ? ' "' + h(n.label) + '"' : "") + "</b> for " + h(Array.isArray(n.items) ? n.items.join(", ") : String(n.items || "").replace(/,/g, ", ")) + ". Rename it or move these skills with Edit by hand if another group fits better.</li>").join("") +
     "</ul></div>";
 }
+// A layout is offered only while this resume fits it on one page. The server counts pages; a layout it
+// can't fit is marked here and stays off until the resume gets shorter.
+function tplFits(R, t) { const n = estLines(R.resume); return !(R.tooLong || []).some(x => x && x.id === t.id && n >= x.lines); }
+function tplPickerHTML(R) {
+  const now = R.template || "jake";
+  return '<fieldset class="tpl"><legend>Layout</legend><p class="dim small">Every layout fits your resume on one page; spacing is tightened a little if needed. Downloads use the one you pick.</p><div class="tpl-opts">' +
+    TEMPLATES.map(t => { const ok = t.id === now || tplFits(R, t);
+      return '<label class="tpl-opt' + (ok ? "" : " off") + '"><input type="radio" name="tpl" value="' + t.id + '"' + (t.id === now ? " checked" : "") + (ok ? "" : " disabled") + '><span class="tpl-thumb" aria-hidden="true"><img src="layouts/' + t.id + '.png" alt="" width="160" height="87" loading="lazy"></span><span class="tpl-txt"><b>' + h(t.name) + "</b><span class=\"dim small\">" + h(ok ? t.note : "Too long for this one") + "</span></span></label>"; }).join("") + "</div></fieldset>";
+}
+function renderTplPicker(R) { if ($("tplBox")) $("tplBox").innerHTML = tplPickerHTML(R); }
 function renderResult() {
   const R = S.result, g = S.gap; if (!R) return;
   const findings = R.findings || [];
@@ -962,9 +1052,9 @@ function renderResult() {
   const errs = findings.filter(f => f.level === "error").length;
   const tplNow = R.template || "jake";
   $("resOut").innerHTML =
-    '<fieldset class="tpl"><legend>Layout</legend><p class="dim small">Jake\'s Resume is the default. Pick another to see your resume in it; downloads use the one you pick.</p><div class="tpl-opts">' +
-      TEMPLATES.map(t => '<label class="tpl-opt"><input type="radio" name="tpl" value="' + t.id + '"' + (t.id === tplNow ? " checked" : "") + '><span><b>' + h(t.name) + '</b><span class="dim small">' + h(t.note) + "</span></span></label>").join("") + "</div></fieldset>" +
+    '<div id="tplBox">' + tplPickerHTML(R) + "</div>" +
     "<div class='row'><button class='btn btn-solid' id='dlPdf' type='button' disabled>Download PDF</button><button class='btn' id='dlDocx' type='button'>Download Word</button><button class='btn' id='dlTex' type='button'>Download .tex</button><button class='btn' id='dlZip' type='button'>Overleaf .zip</button><button class='btn' id='copyTex' type='button'>Copy .tex</button><span class='dim small' id='copyMsg'></span></div>" +
+    '<div class="ct-box" id="ctBox4"></div>' +
     "<div class='row'><button class='btn' id='cmpBtn' type='button' aria-haspopup='dialog'>Compare with original</button><button class='btn' id='editRes' type='button' aria-expanded='false' aria-controls='resEditor'>Edit by hand</button><button class='btn btn-solid' id='applyEdits' type='button' hidden>Update PDF and checks</button></div><div class='editor' id='resEditor' hidden></div>" +
     '<div class="warn" id="trimBox" hidden>This runs past one page. <div class="row" style="margin-top:10px"><button class="btn" id="trimBtn" type="button">Trim to one page</button></div></div>' +
     (findings.length ? '<div class="warn"><b>' + (errs ? errs + " thing" + (errs > 1 ? "s" : "") + " may not be true. Check before you send." : "A few things to check before you send.") + '</b><div class="row" style="margin-top:10px"><button class="btn" id="showFlags" type="button">Highlight them on the page</button><button class="btn" id="showPdf" type="button">Back to the PDF</button></div></div>' : "") +
@@ -980,8 +1070,8 @@ function renderResult() {
   const tex = () => buildTex(tidy(R.resume), { template: R.template || "jake" });
   $("texOut").textContent = tex();
   $("dlDocx").onclick = () => saveBlob(resumeDocx(tidy(R.resume), { template: R.template || "jake" }), fileBase() + "_Resume.docx");
-  for (const r of document.querySelectorAll('#resOut input[name="tpl"]')) r.onchange = () => { R.template = r.value; save(false); remember(); $("texOut").textContent = tex(); makePdf(R); };
-  wireCover(R); spellInto("resSpell", R.resume, "result");
+  $("tplBox").onchange = e => { const r = e.target.closest('input[name="tpl"]'); if (!r) return; R.template = r.value; save(false); remember(); $("texOut").textContent = tex(); makePdf(R); };
+  wireCover(R); spellInto("resSpell", R.resume, "result"); mountContact("4");
   $("dlPdf").onclick = () => { if (pdfBlob) saveBlob(pdfBlob, fileBase() + "_Resume.pdf"); };
   $("dlTex").onclick = () => saveBlob(new Blob([tex()], { type: "application/x-tex" }), fileBase() + "_Resume.tex");
   $("dlZip").onclick = () => saveBlob(zipFiles([{ name: "main.tex", text: tex() }]), fileBase() + "_Resume_Overleaf.zip");
@@ -1020,7 +1110,7 @@ function coverHTML(R) {
   return '<h3 id="coverH" tabindex="-1">Cover letter</h3><div class="cover"><label class="f" for="cvGreet">Greeting</label><input type="text" id="cvGreet" value="' + h(c.greeting) + '">' +
     c.paragraphs.map((p, i) => '<label class="f" for="cvP' + i + '">Paragraph ' + (i + 1) + '</label><textarea id="cvP' + i + '" data-cvp="' + i + '" rows="5">' + h(p) + "</textarea>").join("") +
     '<label class="f" for="cvClose">Sign-off</label><input type="text" id="cvClose" value="' + h(c.closing) + '"></div>' +
-    '<div id="cvChecks">' + findingsHTML(letterFindings(c), "Checks on the letter") + '</div><div id="cvSpell"></div>' +
+    '<div id="cvChecks">' + findingsHTML(letterFindings(c), "Checks on the letter") + '</div><div id="cvAI"></div><div id="cvSpell"></div>' +
     '<div class="row"><button class="btn btn-solid" id="cvPdf" type="button">Download letter PDF</button><button class="btn" id="cvDocx" type="button">Download Word</button><button class="btn" id="cvTex" type="button">Download .tex</button><button class="btn" id="cvCopy" type="button">Copy text</button><span class="dim small" id="cvMsg"></span></div>' +
     '<p><button class="linkish" id="coverBtn" type="button">Write it again</button></p>';
 }
@@ -1035,13 +1125,15 @@ function wireCover(R) {
     if (t === null) return;
     const paras = t && Array.isArray(t.paragraphs) ? t.paragraphs.map(x => String(x || "").trim()).filter(Boolean).slice(0, 6) : [];
     if (!paras.length) { $("s4").className = "status err"; $("s4").textContent = ERR.invalid_json; return; }
-    R.cover = { greeting: String(t.greeting || "Dear Hiring Manager,").slice(0, 160), paragraphs: paras, closing: String(t.closing || "Sincerely,").slice(0, 60), to };
+    let cover = { greeting: String(t.greeting || "Dear Hiring Manager,").slice(0, 160), paragraphs: paras, closing: String(t.closing || "Sincerely,").slice(0, 60), to };
+    cover = await polishCover(cover);
+    R.cover = cover;
     remember(); renderResult();
     $("s4").className = "status"; $("s4").textContent = "Your cover letter is ready. Read every line before you send it."; $("coverH").focus();
   };
   if (!R.cover) return;
   const c = R.cover; let recheck = null;
-  const edited = () => { save(false); clearTimeout(recheck); recheck = setTimeout(() => { remember(); $("cvChecks").innerHTML = findingsHTML(letterFindings(c), "Checks on the letter"); spellLetter(c); }, 700); };
+  const edited = () => { save(false); clearTimeout(recheck); recheck = setTimeout(() => { remember(); $("cvChecks").innerHTML = findingsHTML(letterFindings(c), "Checks on the letter"); aiLetter(c); spellLetter(c); }, 700); };
   $("cvGreet").oninput = e => { c.greeting = e.target.value; edited(); };
   $("cvClose").oninput = e => { c.closing = e.target.value; edited(); };
   for (const ta of document.querySelectorAll("[data-cvp]")) ta.oninput = e => { c.paragraphs[+e.target.dataset.cvp] = e.target.value; edited(); };
@@ -1052,10 +1144,30 @@ function wireCover(R) {
   $("cvPdf").onclick = async () => {
     const b = $("cvPdf"); b.disabled = true; $("cvMsg").textContent = "Making the PDF...";
     try { const blob = await compilePdf(R.resume, { template: tpl(), letter: c, date: longDate() }); await showPdf(blob, "Cover letter (PDF)"); saveBlob(blob, fileBase() + "_Cover_Letter.pdf"); $("cvMsg").textContent = "PDF downloaded."; }
-    catch { $("cvMsg").textContent = "Couldn't make the PDF right now. Download Word or .tex instead."; }
+    catch (e) { $("cvMsg").textContent = e && e.code === "too_long" ? "The letter runs past one page, even with tighter spacing. Cut a sentence or two and try again." : "Couldn't make the PDF right now. Download Word or .tex instead."; }
     finally { b.disabled = false; }
   };
-  spellLetter(c);
+  aiLetter(c); spellLetter(c);
+}
+// Every new letter is checked for phrasing that reads as AI-written. If the detector finds strong signals,
+// Claude gets one pass to rewrite just those spans; the result is kept only if it adds nothing new.
+async function polishCover(c) {
+  let issues = [];
+  try { issues = await aiWritingIssues(letterPlain(c)); } catch { return c; }
+  if (!needsPolish(issues)) return c;
+  const p = await callClaude("polish", { letter: { greeting: c.greeting, paragraphs: c.paragraphs, closing: c.closing }, flagged: issues.map(i => ({ text: i.text, problem: i.label, suggestion: i.suggestion })) },
+    { stopBtn: $("stop4"), statusEl: $("s4"), label: "Rewriting phrasing that reads as AI-written..." });
+  const paras = p && Array.isArray(p.paragraphs) ? p.paragraphs.map(x => String(x || "").trim()).filter(Boolean) : [];
+  if (paras.length !== c.paragraphs.length) return c;
+  const next = { ...c, greeting: String(p.greeting || c.greeting).slice(0, 160), paragraphs: paras, closing: String(p.closing || c.closing).slice(0, 60), polished: true };
+  const errs = x => letterFindings(x).filter(f => f.level === "error").map(f => f.term).sort().join("|");
+  const grew = letterPlain(next).length > letterPlain(c).length * 1.25;
+  if (grew || errs(next).split("|").some(term => term && !errs(c).split("|").includes(term))) return c;
+  return next;
+}
+async function aiLetter(c) {
+  const box = $("cvAI"); if (!box) return;
+  try { const f = issueFindings(await aiWritingIssues(letterPlain(c))); if ($("cvAI") === box) box.innerHTML = findingsHTML(f, "Reads as AI-written"); } catch {}
 }
 async function spellLetter(c) {
   const box = $("cvSpell"); if (!box) return;
@@ -1214,7 +1326,7 @@ function applyTheme(t) {
   document.documentElement.dataset.theme = t;
   $("themeToggle").querySelector(".tt-label").textContent = t === "dark" ? "Light" : "Dark";
   $("themeToggle").setAttribute("aria-label", t === "dark" ? "Switch to light colors" : "Switch to dark colors");
-  const m = document.querySelector('meta[name="theme-color"]'); if (m) m.content = t === "dark" ? "#20242a" : "#ffffff";
+  const m = document.querySelector('meta[name="theme-color"]'); if (m) m.content = t === "dark" ? "#3a3322" : "#dcc38b";
   try { localStorage.setItem("rt-theme", t); } catch {}
 }
 applyTheme(document.documentElement.dataset.theme || "light");

@@ -40,6 +40,15 @@ namespace_id = "1001"
   limit = 10
   period = 60
 
+# PDFs get their own, looser limit: trying layouts and fixing contact lines compiles often.
+[[ratelimits]]
+name = "PDF_LIMITER"
+namespace_id = "1002"
+
+  [ratelimits.simple]
+  limit = 30
+  period = 60
+
 # Daily cleanup of expired sign-in data.
 [triggers]
 crons = ["17 9 * * *"]

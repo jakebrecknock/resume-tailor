@@ -2,7 +2,7 @@
 // the page sends a task name and its data, never a prompt.
 
 const SHAPE = `{"name": string,
- "contact": [{"kind": "email"|"phone"|"website"|"linkedin"|"github"|"other", "text": string, "url": string}],
+ "contact": [{"kind": "email"|"phone"|"location"|"website"|"linkedin"|"github"|"other", "text": string, "url": string}],
  "sections": [section, ...]}
 A section is one of:
  {"kind": "education"|"experience"|"other", "title": string, "entries": [{"heading": string, "subheading": string, "date": string, "location": string, "bullets": [string]}]}
@@ -27,6 +27,17 @@ const STYLE = `- Tense: the current role (dated "Present") in present tense; eve
 const TAGS = "resume|experience_bank|verified_skills|confirmed_details|job_posting|confirmed_for_this_job|not_confirmed_never_add|what_the_posting_asks_for|skills|current_groups|tailored_resume|letter_details";
 export const fence = t => String(t).replace(new RegExp("<(\\s*/?\\s*)(" + TAGS + ")\\b", "gi"), "\u2039$1$2");
 const J = o => fence(JSON.stringify(o));
+// How a cover letter should read: like a careful person wrote it. Adapted from the avoid-ai-writing skill
+// by Conor Bronsdon (MIT License, https://github.com/conorbronsdon/avoid-ai-writing). The page runs that
+// project's detector on every letter and sends anything it flags back through the "polish" task.
+const HUMAN = `Write the way a careful person writes, not the way AI text usually reads:
+- Don't use these words or their forms: delve, landscape, tapestry, realm, paradigm, embark, testament to, robust, comprehensive, cutting-edge, leverage, pivotal, underscore, meticulous, seamless, game-changer, vibrant, thrive, showcase, deep dive, unpack, intricate, ever-evolving, holistic, actionable, impactful, synergy, interplay, keen, genuine, genuinely, embrace, foster, elevate, empower, spearhead, harness, navigate, streamline, resonate, crucial, myriad, plethora, cultivate, transformative, cornerstone, paramount, utilize, passionate, thrilled, excited, eager.
+- No template phrases: "I am writing to apply", "I am writing to express my interest", "I am confident that", "valuable asset", "fast-paced environment", "hit the ground running", "I hope this", "Thank you for your time and consideration".
+- No connector words doing the work of logic: Moreover, Furthermore, Additionally, Notably, "It's worth noting", "In conclusion", "That said". Let one sentence follow from the last.
+- No em dashes. Use a comma, a period, or two sentences.
+- No inflated importance ("a pivotal moment", "deeply committed"), stacked hedges ("could potentially"), "not just X, but Y" contrasts, rhetorical questions, or a list of three in every sentence.
+- Vary sentence length the way the content calls for. Don't chop sentences into fragments for rhythm.
+- Never add a detail to sound concrete. Every specific comes from the record or the posting.`;
 const str = (v, max) => { if (typeof v !== "string") throw new Error("expected text"); return fence(v.slice(0, max)); };
 const obj = (v, max) => { const s = J(v ?? null); if (s.length > max) throw new Error("data too large"); return v; };
 const num = (v, d) => (Number.isFinite(+v) ? Math.max(0, Math.min(200, +v)) : d);
@@ -206,10 +217,30 @@ How to write it:
 - Middle (one or two paragraphs): the two or three things from the record that best answer the posting's top requirements, each with what they did, the tool or method, and the result. Tell it in sentences; don't repeat resume bullets word for word.
 - Close: one or two sentences asking for an interview, plain and confident.
 - First person is fine here. Plain, specific wording. No filler such as "results-driven", "dynamic", "synergy", "detail-oriented" or "proven track record".
+${HUMAN}
 - Greeting: "Dear " + the addressTo name + "," if <letter_details> has one, otherwise "Dear Hiring Manager,".
 
 Reply with only JSON: {"greeting": string, "paragraphs": [string], "closing": string}
 "closing" is the sign-off word only, such as "Sincerely,". The student's name and contact details are added by the page.`
+  },
+  polish: {
+    maxTokens: 8000, effort: "low",
+    build: d => `<letter>
+${J(obj(d.letter, 20000))}
+</letter>
+
+<flagged>
+${J(obj(d.flagged || [], 10000))}
+</flagged>
+
+This cover letter has phrasing that reads as AI-written. <flagged> lists each span, what kind of problem it is, and a suggested replacement where there is one. Rewrite only those spans and the words around them that need to change for the sentence to read well.
+
+- Keep every fact, number, name, tool, title and claim exactly as it is. Don't add facts, opinions, feelings or experiences that aren't already in the letter.
+- Keep the same number of paragraphs, roughly the same length, and the first person.
+- Leave sentences without a flagged span unchanged.
+${HUMAN}
+
+Reply with only JSON: {"greeting": string, "paragraphs": [string], "closing": string}`
   },
   revise: {
     maxTokens: 16000, effort: "low",

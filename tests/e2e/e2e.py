@@ -75,6 +75,27 @@ with sync_playwright() as p:
     ok("Undo names what it will undo", pg.get_attribute("#undo1", "aria-label") == "Undo Claude's correction", pg.get_attribute("#undo1", "aria-label"))
     pg.click("#undo1"); ok("Undo puts the base resume back as it was", pg.evaluate("JSON.parse(localStorage.getItem('resumeTailor.v1')).resume.name") == "Alex Rivera" and "Undid Claude's correction" in pg.inner_text("#s1"))
     pg.click("#redo1"); ok("Redo brings the change back", pg.evaluate("JSON.parse(localStorage.getItem('resumeTailor.v1')).resume.name") == "Alex J. Rivera")
+    # Contact and links: a spot of its own, capped, with email and LinkedIn strongly suggested but not required.
+    st_ = lambda: json.loads(pg.evaluate("localStorage.getItem('resumeTailor.v1')"))["resume"]["contact"]
+    ok("step 1 has a contact and links spot showing each line", pg.is_visible("#ctBox1") and pg.locator("#ctBox1 [data-ctext]").count() == 3, pg.inner_text("#ctBox1")[:200])
+    ok("a missing LinkedIn is pointed out, with a button to add it", "Add LinkedIn." in pg.inner_text("#ctBox1") and pg.is_visible('#ctBox1 [data-cadd="linkedin"]'))
+    ok("nothing makes it required: you can still go on", pg.is_enabled("#to2"))
+    pg.click('#ctBox1 [data-cadd="linkedin"]')
+    ok("adding a line puts the cursor in it", pg.evaluate("document.activeElement.dataset.ctext") == "3")
+    pg.keyboard.type("linkedin.com/in/alexrivera"); pg.keyboard.press("Tab"); pg.wait_for_timeout(300)
+    c = st_()
+    ok("the new line is saved with a link", c[3] == {"kind": "linkedin", "text": "linkedin.com/in/alexrivera", "url": "https://linkedin.com/in/alexrivera"}, c)
+    ok("the reminder goes away once LinkedIn is there", "Add LinkedIn." not in pg.inner_text("#ctBox1"))
+    ok("the preview shows the new line", "linkedin.com/in/alexrivera" in pg.inner_text("#sheet"))
+    pg.click('#ctBox1 [data-cadd=""]'); pg.keyboard.type("alexrivera.dev"); pg.wait_for_timeout(300)
+    ok("five lines is the cap: no more Add a line", pg.locator('#ctBox1 [data-cadd=""]').count() == 0 and "the most that fit" in pg.inner_text("#ctBox1"), pg.inner_text("#ctBox1")[-200:])
+    pg.select_option("#ck11", "other"); pg.wait_for_timeout(200)
+    ok("a fourth link is refused, and says why", st_()[1]["kind"] == "phone" and "already 3 links" in pg.inner_text("#s1"), pg.inner_text("#s1"))
+    pg.click('#ctBox1 [data-cdel="4"]'); pg.wait_for_timeout(200)
+    ok("a line can be removed", len(st_()) == 4 and pg.locator('#ctBox1 [data-cadd=""]').count() == 1)
+    pg.click("#undo1"); pg.wait_for_timeout(200)
+    ok("contact changes can be undone", len(st_()) == 5, st_())
+    pg.click('#ctBox1 [data-cdel="4"]'); pg.wait_for_timeout(200)
     pg.click("#editBase"); pg.wait_for_selector("#baseEditor textarea")
     pg.locator('#baseEditor textarea[data-path="1.0.0"]').fill("Built a Python script that cleans sensor logs from 12 production lines")
     _first = pg.locator('#baseEditor textarea[data-path="1.0.0"]').input_value()
@@ -121,8 +142,28 @@ with sync_playwright() as p:
     ok("an entry Claude moved out of date order without a reason goes back, most recent first", proj == ["Solar Cart", "Wind Tunnel Rig"] and "back in date order" in out, (proj, out[:300]))
     ok("experience-bank entry allowed onto resume", "Wind Tunnel Rig" in pg.evaluate("JSON.stringify(JSON.parse(localStorage.getItem('resumeTailor.v1')).result.resume)"))
     ok("confirmed detail saved to record", "6 hours" in pg.evaluate("localStorage.getItem('resumeTailor.v1')"))
-    # Layouts: Jake's by default; another one compiles and is used for every download.
+    # Layouts: every PDF is one page. Spacing is tightened a step at a time if needed; a layout that still
+    # runs over is refused, never handed back running off the page. This tailored version is too long for all.
+    wait_js(pg, "document.getElementById('s4').textContent.includes('pages')", 40000)
+    ok("a resume too long even with tighter spacing gets no runaway PDF", "even with tighter spacing" in pg.inner_text("#s4") and pg.is_visible("#trimBtn") and pg.is_disabled("#dlPdf"), pg.inner_text("#s4"))
     ok("the result offers four layouts with Jake's Resume picked", pg.locator('#resOut input[name="tpl"]').count() == 4 and pg.is_checked('#resOut input[value="jake"]'))
+    ok("each layout shows a thumbnail", pg.locator('#tplBox img[src^="layouts/"]').count() == 4 and pg.evaluate("[...document.querySelectorAll('#tplBox img')].every(i => i.complete && i.naturalWidth > 0)"))
+    pg.check('#resOut input[value="charter"]'); wait_js(pg, "document.getElementById('s4').textContent.includes('Switched back') || document.getElementById('s4').textContent.includes('pages')", 60000)
+    pg.wait_for_timeout(500)
+    ok("a layout that can't fit goes back to Jake's and is marked too long", pg.is_checked('#resOut input[value="jake"]') and pg.is_disabled('#resOut input[value="charter"]') and "Too long for this one" in pg.inner_text("#tplBox"), pg.inner_text("#tplBox")[:300])
+    pg.click("#showFlags"); ok("flagged words highlighted", pg.locator("#sheet mark.flag").count() > 0)
+    # Side-by-side compare
+    pg.click("#cmpBtn"); pg.wait_for_selector("#cmp[open]")
+    right, left = pg.inner_html("#cmpRight"), pg.inner_html("#cmpLeft")
+    ok("compare shows both versions side by side", pg.is_visible("#cmpLeft") and pg.is_visible("#cmpRight"))
+    ok("compare marks new words and the added entry", "<ins>" in right and "Added from your record" in right, right[:300])
+    ok("compare summary counts the changes", "reworded" in pg.inner_text("#cmpSum") or "new bullet" in pg.inner_text("#cmpSum"), pg.inner_text("#cmpSum"))
+    ok("compare lists Claude's notes", "Moved Northfield first" in pg.text_content("#cmpWhy"))
+    pg.screenshot(path=os.path.join(HERE, "shot_compare.png"))
+    pg.keyboard.press("Escape"); ok("compare closes with Escape", not pg.is_visible("#cmp"))
+    pg.click("#trimBtn"); wait_js(pg, "document.getElementById('fit').textContent==='Compiled PDF: fits on one page.'", timeout=40000)
+    ok("trim brings it to one page", pg.inner_text("#s4").startswith("PDF ready: one page") and not pg.is_visible("#trimBtn"), pg.inner_text("#s4"))
+    ok("a shorter resume gets the layout back", not pg.is_disabled('#resOut input[value="charter"]'))
     pg.check('#resOut input[value="charter"]'); wait_js(pg, "document.getElementById('s4').textContent.startsWith('Charter')", 20000)
     ok("picking a layout compiles the resume in it", "COMPILE_TEX charter" in open(os.path.join(HERE, "calls.log")).read() and "Charter" in pg.inner_text("#sheetLabel"), pg.inner_text("#sheetLabel"))
     with pg.expect_download() as d: pg.click("#dlTex")
@@ -135,6 +176,13 @@ with sync_playwright() as p:
     pg.fill("#coverTo", "Jordan Lee"); pg.click("#coverBtn"); pg.wait_for_selector("#cvGreet", timeout=20000)
     cv = pg.inner_text("#cvChecks")
     ok("the cover letter is written and checked like the resume", pg.input_value("#cvP0").startswith("The Manufacturing Engineering Intern role") and '"Kubernetes" isn\'t in your record' in cv and 'The number "45"' in cv, cv[:300])
+    p0 = pg.input_value("#cvP0")
+    ok("a draft that reads as AI-written is rewritten before you see it", "CLAUDE This cover letter has phrasing that reads as AI-written" in open(os.path.join(HERE, "calls.log")).read() and "leverage" not in p0 and "Moreover" not in p0, p0[:120])
+    ok("the rewrite keeps the facts for the record checks", "Kubernetes" in pg.input_value("#cvP2"))
+    pg.fill("#cvP0", "I am writing to apply. Moreover, I want to leverage my robust skills."); pg.wait_for_timeout(1000)
+    ok("AI-sounding phrases you type are pointed out, with a plainer option", "Reads as AI-written" in pg.inner_text("#cvAI") and "leverage" in pg.inner_text("#cvAI").lower(), pg.inner_text("#cvAI")[:300])
+    pg.fill("#cvP0", p0); pg.wait_for_timeout(800)
+    ok("and the note clears once the wording is plain", "leverage" not in pg.inner_text("#cvAI").lower())
     pg.fill("#cvP2", "I also led a team of 4 to design a solar-powered utility cart in SolidWorks."); pg.wait_for_timeout(1000)
     ok("editing the letter re-runs the checks", "Kubernetes" not in pg.inner_text("#cvChecks"))
     with pg.expect_download() as d: pg.click("#cvDocx")
@@ -143,22 +191,17 @@ with sync_playwright() as p:
     ok("the letter downloads as .tex in the picked layout", "Dear Hiring Manager" in open(d.value.path()).read() and "{charter}" in open(d.value.path()).read())
     with pg.expect_download() as d: pg.click("#cvPdf")
     ok("the letter downloads as a PDF", d.value.suggested_filename.endswith("_Cover_Letter.pdf") and "COMPILE_TEX letter" in open(os.path.join(HERE, "calls.log")).read())
-    pg.check('#resOut input[value="jake"]'); pg.wait_for_timeout(300)
-    # Side-by-side compare
-    pg.click("#cmpBtn"); pg.wait_for_selector("#cmp[open]")
-    right, left = pg.inner_html("#cmpRight"), pg.inner_html("#cmpLeft")
-    ok("compare shows both versions side by side", pg.is_visible("#cmpLeft") and pg.is_visible("#cmpRight"))
-    ok("compare marks new words and the added entry", "<ins>" in right and "Added from your record" in right, right[:300])
-    ok("compare summary counts the changes", "reworded" in pg.inner_text("#cmpSum") or "new bullet" in pg.inner_text("#cmpSum"), pg.inner_text("#cmpSum"))
-    ok("compare lists Claude's notes", "Moved Northfield first" in pg.text_content("#cmpWhy"))
-    pg.screenshot(path=os.path.join(HERE, "shot_compare.png"))
-    pg.keyboard.press("Escape"); ok("compare closes with Escape", not pg.is_visible("#cmp"))
-
-    wait_js(pg, "document.getElementById('fit').textContent.startsWith('Compiled')", timeout=30000)
-    ok("long version compiles past one page and offers trim", "pages" in pg.inner_text("#fit") and pg.is_visible("#trimBtn"), pg.inner_text("#fit"))
-    pg.click("#showFlags"); ok("flagged words highlighted", pg.locator("#sheet mark.flag").count() > 0)
-    pg.click("#trimBtn"); wait_js(pg, "document.getElementById('fit').textContent==='Compiled PDF: fits on one page.'", timeout=30000)
-    ok("trim brings it to one page", True)
+    pg.check('#resOut input[value="jake"]'); wait_js(pg, "document.getElementById('s4').textContent.startsWith('PDF ready')", 20000)
+    # Links worth adding for this job: suggested from the posting, never filled in for you.
+    ok("the result has the contact spot too", pg.is_visible("#ctBox4") and pg.locator("#ctBox4 [data-ctext]").count() == 4)
+    gi = pg.evaluate("[...document.querySelectorAll('#ctBox4 select')].findIndex(s => s.value === 'github')")
+    pg.click('#ctBox4 [data-cdel="%d"]' % gi); pg.wait_for_timeout(300)
+    ok("a Python posting suggests GitHub, saying why", "Worth adding for this job" in pg.inner_text("#ctBox4") and "Add GitHub" in pg.inner_text("#ctBox4") and "code" in pg.inner_text("#ctBox4"), pg.inner_text("#ctBox4")[-300:])
+    pg.click('#ctBox4 [data-cadd="github"]')
+    ok("the suggestion adds an empty line to fill in, not a made-up address", pg.evaluate("document.activeElement.value") == "" and pg.evaluate("document.activeElement.dataset.ctext") is not None)
+    pg.keyboard.type("github.com/alexrivera"); pg.wait_for_timeout(1200)
+    wait_js(pg, "document.getElementById('s4').textContent.startsWith('PDF ready')", 30000)
+    ok("contact edits on the result update the tailored resume", "github.com/alexrivera" in pg.evaluate("JSON.stringify(JSON.parse(localStorage.getItem('resumeTailor.v1')).result.resume.contact)"))
     pg.click("#editRes"); pg.wait_for_selector("#resEditor textarea")
     ok("tailored editor locks names, titles and dates", pg.locator('#resEditor input[data-f="heading"]').count() == 0)
     pg.locator('#resEditor textarea[data-f="bullet"]').first.fill("Packaged the log-cleaning script with Docker for the quality team")
@@ -231,6 +274,8 @@ with sync_playwright() as p:
     pg.click("#pastList [data-open]"); pg.wait_for_selector("#dlTex")
     ok("opening a past resume shows it in the result step", pg.is_visible("#p4") and "Statistical process control" in pg.inner_text("#sheet") + pg.evaluate("JSON.stringify(JSON.parse(localStorage.getItem('resumeTailor.v1')).result.resume)"))
 
+    # The per-minute limit on Claude calls (10 a minute per person) is real here too; let its window pass.
+    pg.wait_for_timeout(61000)
     # Quota: limit is 2 tailored resumes; trim doesn't count.
     pg.click("#acctBtn"); ok("usage counted (tailor yes, trim no)", "1 of 2" in pg.inner_text("#acctBody"), pg.inner_text("#acctBody")); pg.click("#acctClose")
     pg.keyboard.press("3"); pg.click("#tailor"); pg.wait_for_selector("#dlTex", timeout=20000)
@@ -382,9 +427,9 @@ with sync_playwright() as p:
     ok("admin can't delete their own account", "can't delete your own" in pg3.inner_text("#sbMsg"))
     b.close()
 
-# 4xx responses above are expected ones (sign-in needed, limits, the blocked self-delete), and so is the one 502 from
+# 4xx responses above are expected ones (sign-in needed, limits, the blocked self-delete, a 422 for a resume too long to fit), and so is the one 502 from
 # the credit test; real script errors still fail the run.
-real_errors = [e for e in errors if not ("Failed to load resource" in e and any(c in e for c in ["400", "401", "403", "429", "502"])) and "ERR_FAILED" not in e]
+real_errors = [e for e in errors if not ("Failed to load resource" in e and any(c in e for c in ["400", "401", "403", "422", "429", "502"])) and "ERR_FAILED" not in e]
 ok("no script errors", not real_errors, real_errors[:3])
 fails = [r for r in results if not r[1]]
 print(f"\n{len(results) - len(fails)}/{len(results)} passed")
