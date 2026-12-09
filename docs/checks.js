@@ -1,4 +1,5 @@
 // Mistake checks on what Claude returns. Shared by the page and tests, no DOM.
+import { dateRange, inDateOrder, datedSection } from "./dates.js";
 // Each finding: { level: "error" | "check" | "style", where, text, msg, term? }
 //   error = probably wrong (not in your resume or answers), check = confirm it's true, style = wording rule.
 
@@ -140,6 +141,7 @@ export function checkTailored(orig, t, { verified = [], yes = [], posting = "", 
       }
     }
   }
+  out.push(...styleChecks(t));
   const tEntries = new Set((t.sections || []).flatMap(s => (s.entries || []).map(e => squash(e.heading) + "|" + squash(e.subheading))));
   for (const { s, e } of origEntries) if (!tEntries.has(squash(e.heading) + "|" + squash(e.subheading))) out.push({ level: "check", where: s, text: [e.heading, e.subheading].filter(Boolean).join(", "), msg: "This entry was left out of the tailored version." });
   // One finding per term per bullet.
@@ -150,3 +152,55 @@ export function checkTailored(orig, t, { verified = [], yes = [], posting = "", 
 }
 
 export const flaggedTerms = findings => [...new Set(findings.filter(f => f.term && f.level !== "style").map(f => f.term))];
+
+// Writing conventions recruiters notice: no "I", past tense for roles that ended, varied opening verbs,
+// bullets that all end the same way. These are "style" findings: worth fixing, never wrong facts.
+const PRESENT = new Set("build develop create design implement lead manage work write analyze improve reduce increase support maintain test deploy collaborate coordinate organize plan train assist review research deliver automate integrate optimize document launch establish drive streamline resolve handle serve teach mentor prepare produce run conduct perform apply oversee answer process monitor operate".split(" "));
+const isPresent = w => PRESENT.has(w) || (/s$/.test(w) && (PRESENT.has(w.slice(0, -1)) || PRESENT.has(w.replace(/es$/, ""))));
+export function styleChecks(r, now = new Date()) {
+  const out = [], firsts = new Map(), bullets = [];
+  const thisMonth = now.getFullYear() * 12 + now.getMonth();
+  for (const s of (r && r.sections) || []) {
+    if (!datedSection(s)) continue;
+    for (const e of s.entries || []) {
+      const where = [e.heading, e.subheading].filter(Boolean).join(", "), d = dateRange(e.date);
+      const ended = d && d.end !== Infinity && d.end < thisMonth;
+      for (const b of e.bullets || []) {
+        const text = String(b).trim(); if (!text) continue;
+        bullets.push(text);
+        if (/\b(I|I'm|I've|my|me|myself)\b/.test(text)) out.push({ level: "style", where, text, msg: 'Resumes leave out "I", "my" and "me". Start with the verb instead.' });
+        const first = (words(text)[0] || "");
+        if (ended && s.kind !== "education" && isPresent(first)) out.push({ level: "style", where, text, msg: 'This role has ended, so past tense reads right ("' + first + '" is present tense).' });
+        if (first) firsts.set(first, (firsts.get(first) || 0) + 1);
+      }
+    }
+  }
+  for (const [w, n] of firsts) if (n >= 3 && !STOP.has(w)) out.push({ level: "style", where: "Whole resume", text: "", msg: n + ' bullets start with "' + w + '". Vary the opening verbs so each one stands out.' });
+  const dots = bullets.filter(b => /[.!]$/.test(b)).length;
+  if (dots && dots < bullets.length) out.push({ level: "style", where: "Whole resume", text: "", msg: dots + " of " + bullets.length + " bullets end with a period. End them all the same way." });
+  return out;
+}
+
+// The base resume (read from a PDF or written from scratch): structure worth fixing before tailoring.
+// Each note may carry a fix the page can apply: "sort" (put a section in date order) or "group" (group the skills).
+const FULL = /\b(january|february|march|april|august|september|october|november|december)\b/i;
+const ABBR = /\b(jan|feb|mar|apr|aug|sept?|oct|nov|dec)\b\.?/i;
+const NUMERIC = /\b\d{1,2}\s*\/\s*(19|20)?\d{2}\b/;
+export function checkBase(r) {
+  const out = [];
+  if (!r) return out;
+  if (!String(r.name || "").trim()) out.push({ level: "check", where: "Name", text: "", msg: "Your name is missing at the top." });
+  if (!(r.contact || []).some(c => c && c.kind === "email" && String(c.text || "").trim())) out.push({ level: "check", where: "Contact", text: "", msg: "There's no email address. Add one so employers can reach you." });
+  const secs = r.sections || [];
+  secs.forEach((s, si) => {
+    if (datedSection(s) && !inDateOrder(s.entries)) out.push({ level: "check", where: s.title, text: "", msg: "Not in date order. Recruiters expect the most recent first and may wonder why it isn't.", fix: "sort", si });
+    if (datedSection(s)) for (const e of s.entries || []) if (String(e.heading || "").trim() && !String(e.date || "").trim()) out.push({ level: "style", where: s.title, text: e.heading, msg: "This entry has no dates." });
+  });
+  const styles = new Set();
+  for (const s of secs) for (const e of s.entries || []) { const d = String(e.date || ""); if (FULL.test(d)) styles.add("full"); if (ABBR.test(d)) styles.add("short"); if (NUMERIC.test(d)) styles.add("numbers"); }
+  if (styles.size > 1) out.push({ level: "style", where: "Dates", text: "", msg: "Dates are written in different styles (" + [...styles].map(x => ({ full: "months spelled out", short: "short month names", numbers: "numbers" })[x]).join(", ") + "). Pick one and use it everywhere." });
+  const sk = secs.find(s => s.kind === "skills"), rows = (sk && sk.rows) || [], count = rows.reduce((n, x) => n + (x.items || []).length, 0);
+  if (!sk || !count) out.push({ level: "style", where: "Skills", text: "", msg: "There's no Skills section yet. Recruiters scan it first; group your skills to add one.", fix: "group" });
+  else if (rows.some(x => !String(x.label || "").trim()) || (rows.length === 1 && count >= 8)) out.push({ level: "style", where: "Skills", text: "", msg: "Your skills aren't grouped. Groups like Languages, Software and Lab Equipment are easier to scan.", fix: "group" });
+  return out;
+}

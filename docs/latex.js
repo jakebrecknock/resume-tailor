@@ -113,7 +113,7 @@ function buildTex(r) {
     if (s.kind === "skills") {
       const rows = (s.rows || []).filter(x => x && (x.items || []).length);
       L.push(" \\begin{itemize}[leftmargin=0.15in, label={}]", "    \\small{\\item{");
-      L.push(rows.map(x => "     \\textbf{" + esc(x.label) + "}{: " + esc((x.items || []).join(", ")) + "}").join(" \\\\\n"));
+      L.push(rows.map(x => String(x.label || "").trim() ? "     \\textbf{" + esc(x.label) + "}{: " + esc((x.items || []).join(", ")) + "}" : "     " + esc((x.items || []).join(", "))).join(" \\\\\n"));
       L.push("    }}", " \\end{itemize}", "");
       continue;
     }

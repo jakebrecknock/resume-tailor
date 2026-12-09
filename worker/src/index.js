@@ -253,7 +253,7 @@ function cleanSaved(x, id) {
   return {
     id, at: Number.isFinite(+x.at) ? +x.at : Date.now(), updated: Number.isFinite(+x.updated) ? +x.updated : undefined,
     role: s(x.role, 160), company: s(x.company, 160), title: s(x.title, 120), jobLine: s(x.jobLine, 120), resume,
-    changes: list(x.changes), cut: list(x.cut), warnings: list(x.warnings), findings: list(x.findings), yes: list(x.yes), suggestions: list(x.suggestions), added: list(x.added),
+    notes: list(x.notes), changes: list(x.changes), cut: list(x.cut), warnings: list(x.warnings), findings: list(x.findings), yes: list(x.yes), suggestions: list(x.suggestions), added: list(x.added),
     gap: { role: s(g.role, 160), company: s(g.company, 160), required: list(g.required), preferred: list(g.preferred), tools: list(g.tools), keywords: list(g.keywords), matched: list(g.matched), possibly_true: list(g.possibly_true), not_true: list(g.not_true), strengthen: list(g.strengthen) },
     answers: x.answers && typeof x.answers === "object" ? Object.fromEntries(Object.entries(x.answers).slice(0, 40).map(([k, v]) => [s(k, 160), { yes: v && v.yes === true ? true : v && v.yes === false ? false : null, ev: s(v && v.ev, 300) }])) : {}
   };

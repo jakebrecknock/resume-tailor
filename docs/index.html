@@ -49,6 +49,8 @@
           <section class="hsec" aria-labelledby="hSkTitle">
             <h3 id="hSkTitle">Your skills</h3>
             <div id="hSkills"></div>
+            <div class="row" id="grp0Row" hidden><button class="btn" id="grp0Btn" type="button">Group my skills</button><button class="btn" id="stop0" type="button" hidden>Stop</button></div>
+            <div class="grp-box" id="grp0" hidden></div>
             <div class="row add"><label class="sr" for="hSkill">New skill</label><input type="text" id="hSkill" placeholder="Add a skill, e.g. Soldering"><label class="sr" for="hWhere">Where you used it (optional)</label><input type="text" id="hWhere" placeholder="Optional: where, e.g. ECE lab"><button class="btn" id="hSkillAdd" type="button">Add skill</button></div>
           </section>
 
@@ -95,11 +97,14 @@
           <p class="hint">Start with the resume you have. Claude copies every fact exactly as written; nothing gets improved at this step.</p>
           <label class="drop" id="drop"><input type="file" id="file" accept="application/pdf,.pdf" hidden><b>Drop your resume PDF here, or choose a file</b><span class="dim" id="fileName">The text is read in your browser.</span></label>
           <details id="pasteBox"><summary>Paste the text instead</summary><textarea id="paste" rows="8" placeholder="Paste the full text of your resume"></textarea></details>
+          <p class="scratch-line">No resume yet? <button class="linkish" id="scratch" type="button">Start one from scratch</button></p>
           <label class="f" for="major">Your major</label>
           <input type="text" id="major" placeholder="e.g. Biology, Marketing, Mechanical Engineering">
           <div class="row"><button class="btn btn-solid" id="read" type="button">Read my resume</button><button class="btn" id="stop1" type="button" hidden>Stop</button></div>
           <p class="status" id="s1" role="status"></p>
           <div id="readChecks"></div>
+          <div id="baseNotes"></div>
+          <div class="grp-box" id="grp1" hidden></div>
           <div id="fixBox" hidden>
             <label class="f" for="fix">Anything wrong in the preview?</label>
             <textarea id="fix" rows="3" placeholder="e.g. My title at the bookstore job was Shift Lead, not Cashier"></textarea>
@@ -114,6 +119,8 @@
           <div class="row"><button class="btn btn-solid" id="getSkills" type="button">Show common skills for my major</button><button class="btn" id="stop2" type="button" hidden>Stop</button></div>
           <p class="status" id="s2" role="status"></p>
           <div id="skillList"></div>
+          <div class="row" id="grp2Row" hidden><button class="btn" id="grp2Btn" type="button">Group my skills</button><span class="dim small">Sorts your resume's skills and the ones you ticked into groups like Languages and Software.</span></div>
+          <div class="grp-box" id="grp2" hidden></div>
           <div class="grp"><h3>Add your own</h3>
             <div class="row add"><input type="text" id="newSkill" placeholder="Skill, e.g. Spreadsheet modeling"><input type="text" id="newEv" placeholder="Optional: where, e.g. a class project"><button class="btn" id="addSkill" type="button">Add</button></div>
           </div>

@@ -18,6 +18,8 @@ const FIX = {
   "Write the strongest true": { resume: LONG, changes: [{ change: "Moved Northfield first.", why: "Most relevant." }], cut: [], suggestions: [{ item: "Statistical process control", why: "The posting is about production quality.", how: "If your log script tracked control limits, add it to the Northfield bullet." }, { item: "Lean manufacturing coursework", why: "Lean is named twice.", how: "Add the course under Education if you took one." }] },
   "Here is a tailored one-page resume": { resume: { ...R, sections: R.sections.map(s => s.kind === "skills" ? { ...s, rows: [{ ...s.rows[0], items: [...s.rows[0].items, "Statistical process control"] }, ...s.rows.slice(1)] } : s) }, changes: [{ change: "Added statistical process control to Skills.", why: "You confirmed it." }], cut: [] },
   "This resume runs": { resume: R, cut: ["Repeated bullets"] },
+  // Skill groups: one invented skill (dropped by the page), two skills left out (asked about), one unsure, one soft.
+  "wants their resume's Skills section grouped": { groups: [{ label: "Languages", items: ["Python", "MATLAB"] }, { label: "Software", items: ["Excel", "SolidWorks", "Fusion 360"] }, { label: "Lab Equipment", items: ["Calipers"] }], unsure: [{ skill: "Arduino", options: ["Software", "Lab Equipment"] }], soft: ["Public speaking"] },
 };
 const log = m => fs.appendFileSync(path.join(here, "calls.log"), m + "\n");
 http.createServer((req, res) => {

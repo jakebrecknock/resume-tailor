@@ -176,3 +176,83 @@ test("account names: swearing, slurs and fake staff names are refused", () => {
   for (const raw of ["Fuck You", "f u c k", "Shithead Jones", "Big Dick", "Admin", "Claude Support", "Anthropic", "Mr Nazi", "Bitchy Pants", "FÜCK", "Test"])
     assert.deepEqual(cleanName(raw), { ok: false, error: "name_not_allowed" }, raw);
 });
+
+import { dateRange, inDateOrder, sortByDate } from "../docs/dates.js";
+import { checkBase, styleChecks } from "../docs/checks.js";
+import { blankResume, tidy, contactUrl } from "../docs/editor.js";
+test("dates: common resume formats are read", () => {
+  const ym = x => (x === Infinity ? "now" : Math.floor(x / 12) + "-" + (x % 12 + 1));
+  const r = s => { const d = dateRange(s); return d && [ym(d.start), ym(d.end)]; };
+  assert.deepEqual(r("June 2026 – Aug 2026"), ["2026-6", "2026-8"]);
+  assert.deepEqual(r("Sept 2025 - Present"), ["2025-9", "now"]);
+  assert.deepEqual(r("05/2024 - 08/2024"), ["2024-5", "2024-8"]);
+  assert.deepEqual(r("Expected May 2028"), ["2028-5", "2028-5"]);
+  assert.deepEqual(r("2022-2024"), ["2022-1", "2024-12"]);
+  assert.deepEqual(r("Summer ’24"), ["2024-7", "2024-7"]);
+  assert.equal(dateRange(""), null);
+  assert.equal(dateRange("Dean's List"), null);
+});
+test("dates: reverse chronological order is checked and restored", () => {
+  const E = [{ date: "Spring 2026" }, { date: "Sept 2025 - Present" }, { date: "" }, { date: "June 2026 - Aug 2026" }];
+  assert.equal(inDateOrder(E), false);
+  assert.deepEqual(sortByDate(E).map(e => e.date), ["Sept 2025 - Present", "June 2026 - Aug 2026", "", "Spring 2026"]);
+  assert.equal(inDateOrder(sortByDate(E)), true);
+});
+test("enforce: entries Claude moves out of date order go back unless it gives a reason", () => {
+  const base = { name: "A", contact: [], sections: [{ kind: "experience", title: "Experience", entries: [
+    { heading: "Cafe", subheading: "Barista", date: "Jan 2026 - Present", bullets: ["Made coffee"] },
+    { heading: "Lab", subheading: "Intern", date: "June 2025 - Aug 2025", bullets: ["Ran tests"] }] }] };
+  const swapped = { ...base, sections: [{ ...base.sections[0], entries: [base.sections[0].entries[1], base.sections[0].entries[0]] }] };
+  const a = enforce(base, swapped, [], "", []);
+  assert.deepEqual(a.resume.sections[0].entries.map(e => e.heading), ["Cafe", "Lab"]);
+  assert.ok(a.warnings.some(w => /back in date order/.test(w)));
+  const b = enforce(base, swapped, [], "", [], { orderWhy: [{ section: "Experience", why: "The lab internship is the one directly relevant to this engineering role." }] });
+  assert.deepEqual(b.resume.sections[0].entries.map(e => e.heading), ["Lab", "Cafe"]);
+  assert.ok(b.notes.some(n => n.kind === "order" && /directly relevant/.test(n.why)));
+  const c = enforce(base, swapped, [], "", [], { orderWhy: [{ section: "Experience", why: "ok" }] });
+  assert.deepEqual(c.resume.sections[0].entries.map(e => e.heading), ["Cafe", "Lab"], "a one-word reason isn't a reason");
+  const own = { ...swapped }; // the person's own resume is out of order: their choice is kept
+  assert.deepEqual(enforce(own, swapped, [], "", []).resume.sections[0].entries.map(e => e.heading), ["Lab", "Cafe"]);
+});
+test("enforce: skills land once, new groups are reported, and a resume without Skills can get them", () => {
+  const base = { name: "A", contact: [], sections: [{ kind: "skills", title: "Skills", rows: [{ label: "Languages", items: ["Python"] }] }] };
+  const t = { ...base, sections: [{ kind: "skills", title: "Skills", rows: [{ label: "Languages", items: ["Python", "C++"] }, { label: "Lab Equipment", items: ["Oscilloscope", "Python"] }] }] };
+  const r = enforce(base, t, ["Python", "C++", "Oscilloscope"], "", []);
+  assert.deepEqual(r.resume.sections[0].rows, [{ label: "Languages", items: ["Python", "C++"] }, { label: "Lab Equipment", items: ["Oscilloscope"] }]);
+  assert.deepEqual(r.notes.filter(n => n.kind === "group").map(n => n.label), ["Lab Equipment"]);
+  const none = { name: "A", contact: [], sections: [{ kind: "experience", title: "Experience", entries: [] }] };
+  const r2 = enforce(none, { ...none, sections: [...none.sections, { kind: "skills", title: "Skills", rows: [{ label: "Software", items: ["Excel", "Photoshop"] }] }] }, ["Excel"], "", []);
+  assert.deepEqual(r2.resume.sections.find(s => s.kind === "skills").rows, [{ label: "Software", items: ["Excel"] }]);
+});
+test("prompts: order, skill groups and writing rules are in every rewrite", () => {
+  const t = TASKS.tailor.build({ resume: {}, verified: [], job: "x", gap: {}, yes: [], no: [] });
+  for (const k of ["reverse chronological", "order_exceptions", "new group", "past tense", '"I"']) assert.ok(t.includes(k), k);
+  assert.ok(TASKS.revise.build({ resume: {}, additions: [] }).includes("conventional label"));
+  assert.ok(TASKS.trim.build({ resume: {} }).includes("keep the order"));
+  const g = TASKS.group.build({ skills: ["Python"], rows: [], major: "Biology" });
+  assert.ok(g.includes("unsure") && g.includes("spelled exactly as given") && g.includes("majoring in Biology"));
+});
+test("base resume checks: date order, missing email, ungrouped skills, mixed date styles", () => {
+  const r = { name: "A", contact: [{ kind: "phone", text: "555" }], sections: [
+    { kind: "experience", title: "Experience", entries: [{ heading: "Old", date: "January 2023 - May 2023" }, { heading: "New", date: "Sept 2025 - Present" }] },
+    { kind: "skills", title: "Skills", rows: [{ label: "", items: ["Python", "Excel"] }] }] };
+  const f = checkBase(r);
+  assert.ok(f.some(x => x.fix === "sort" && x.si === 0));
+  assert.ok(f.some(x => /no email/.test(x.msg)));
+  assert.ok(f.some(x => x.fix === "group"));
+  assert.ok(f.some(x => /different styles/.test(x.msg)));
+  assert.equal(checkBase(blankResume()).filter(x => x.fix === "group").length, 1);
+});
+test("style checks: I/my, present tense in a finished role, repeated verbs, mixed periods", () => {
+  const r = { sections: [{ kind: "experience", title: "Experience", entries: [
+    { heading: "Lab", date: "June 2024 - Aug 2024", bullets: ["Manage the lab inventory.", "Built a tracker I still use", "Built a sensor rig", "Built a test plan"] }] }] };
+  const msgs = styleChecks(r, new Date(2026, 0, 1)).map(x => x.msg).join(" | ");
+  assert.match(msgs, /past tense/); assert.match(msgs, /leave out "I"/); assert.match(msgs, /3 bullets start with "built"/); assert.match(msgs, /end with a period/);
+});
+test("from scratch: blank template tidies down to what was filled in", () => {
+  const r = blankResume(); r.name = "Sam Lee"; r.contact[0].text = "sam@example.com"; r.sections[1].entries[0].heading = "Cafe"; r.sections[3].rows[0].items = ["Excel"];
+  tidy(r);
+  assert.equal(r.contact.length, 1); assert.equal(r.sections[0].entries.length, 0); assert.equal(r.sections[1].entries.length, 1); assert.deepEqual(r.sections[3].rows, [{ label: "", items: ["Excel"] }]);
+  assert.equal(contactUrl("email", "sam@example.com"), "mailto:sam@example.com"); assert.equal(contactUrl("linkedin", "linkedin.com/in/sam"), "https://linkedin.com/in/sam"); assert.equal(contactUrl("phone", "555"), "");
+  assert.ok(!buildTex(r).includes("\\textbf{}"));
+});

@@ -108,7 +108,9 @@ with sync_playwright() as p:
     # Step 4: result
     out = pg.inner_text("#resOut")
     ok("check flags posting-only tool and invented number", '"Tableau" comes from the job posting' in out and 'isn\'t in your resume' in out, out[:400])
-    ok("unverified skill removed automatically", "Kubernetes" in out and "removed automatically" in out.lower())
+    ok("unverified skill removed automatically", "Kubernetes" in out and "Removed skill not in your resume" in out)
+    proj = pg.evaluate("JSON.parse(localStorage.getItem('resumeTailor.v1')).result.resume.sections.find(s => s.kind === 'projects').entries.map(e => e.heading)")
+    ok("an entry Claude moved out of date order without a reason goes back, most recent first", proj == ["Solar Cart", "Wind Tunnel Rig"] and "back in date order" in out, (proj, out[:300]))
     ok("experience-bank entry allowed onto resume", "Wind Tunnel Rig" in pg.evaluate("JSON.stringify(JSON.parse(localStorage.getItem('resumeTailor.v1')).result.resume)"))
     ok("confirmed detail saved to record", "6 hours" in pg.evaluate("localStorage.getItem('resumeTailor.v1')"))
     # Side-by-side compare

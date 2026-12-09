@@ -13,6 +13,14 @@ export const SYSTEM = `You are the engine of a resume tool for students and earl
 
 Reply with only the JSON the task asks for: no prose, no Markdown, no code fences.`;
 
+// Rules every rewrite follows. Each says why, so Claude can apply it sensibly to cases it doesn't name.
+const ORDER = `- Entry order: inside Experience, Education and every other dated section, keep entries in reverse chronological order, the current or most recent first and the oldest last (compare end dates; "Present" is the most recent). Recruiters read in that order and treat a break from it as a sign something is being hidden. Break it only when it clearly helps for this job, for example a directly relevant internship placed above a more recent but unrelated part-time job, and then explain it in "order_exceptions" (section title and why). Projects may be ordered by relevance to the job, with the same kind of explanation. To bring the posting's keywords higher, reorder bullets inside an entry instead; that needs no explanation.`;
+const SKILLS = `- Skills go in the group (row) where they belong by what they are: programming languages with languages, software and tools with software or tools, lab and shop equipment with lab or hardware, methods with methods, spoken languages and certifications in rows of their own. Use the resume's existing group labels. If a skill fits none of them, make a new group with a short, conventional label (like "Lab Equipment", "Design Software", "Certifications" or "Languages") instead of forcing it into the wrong one, and list the new group in "changes". Each skill appears once. Put the group most relevant to this job first, and within a group the most relevant skills first. Soft skills (teamwork, communication) are shown better through bullets; list them in Skills only if the resume already has a row for them. If the resume has no Skills section, make one with groups like these from the record's skills.`;
+const STYLE = `- Tense: the current role (dated "Present") in present tense; everything that has ended in past tense.
+- No "I", "my" or "me". Start every bullet with a strong verb, and don't start more than two bullets with the same verb.
+- End bullets the same way throughout: all with a period or none, following the resume.
+- The most relevant and recent entries get the most bullets (usually 3 to 5); older or less relevant ones get 1 or 2.`;
+
 const J = o => JSON.stringify(o);
 const str = (v, max) => { if (typeof v !== "string") throw new Error("expected text"); return v.slice(0, max); };
 const obj = (v, max) => { const s = J(v ?? null); if (s.length > max) throw new Error("data too large"); return v; };
@@ -44,7 +52,7 @@ export const TASKS = {
 Reply with only one JSON object of this shape:
 ${SHAPE}
 
-Keep the resume's own section titles and order. Education: heading = school, subheading = degree line. Experience (jobs, positions): heading = organization, subheading = job title. Projects: heading = project name, subheading = role. Activities or other sections use "other". Use "" for anything missing. Text under an entry that isn't a bullet becomes a bullet. "url" is the full link when the contact text is a web address (with https://) or an email (mailto:), else "".
+Keep the resume's own section titles, and the order of sections and entries exactly as written. If the Skills section lists skills without group labels, use one row with label "". Education: heading = school, subheading = degree line. Experience (jobs, positions): heading = organization, subheading = job title. Projects: heading = project name, subheading = role. Activities or other sections use "other". Use "" for anything missing. Text under an entry that isn't a bullet becomes a bullet. "url" is the full link when the contact text is a web address (with https://) or an email (mailto:), else "".
 
 Resume text:
 """
@@ -64,6 +72,25 @@ ${J(obj(d.resume, 60000))}`
     maxTokens: 6000, effort: "low",
     build: d => `List the tools, skills and keywords that internship and entry-level job postings for a student majoring in ${str(d.major || "their field", 200)} most often ask for. Use four groups: "Software", "Analysis methods", "Technical / hands-on", "Soft skills". Give 8 to 14 per group, most requested first, each a short name the way postings write it (e.g. "Python", "Oscilloscope", "Technical writing").
 Reply with only JSON: {"groups": [{"name": string, "skills": [string]}]}`
+  },
+  group: {
+    maxTokens: 8000, effort: "low",
+    build: d => `<skills>
+${J(obj(d.skills, 10000))}
+</skills>
+
+<current_groups>
+${J(obj(d.rows || [], 10000))}
+</current_groups>
+
+A student${d.major ? " majoring in " + str(d.major, 200) : ""} wants their resume's Skills section grouped the way recruiters in their field expect. Sort every skill in <skills> into groups.
+- Use only the skills listed, spelled exactly as given. Every skill goes in exactly one place: a group, "unsure" or "soft". Don't add, rename, merge or split skills.
+- Make 2 to 5 groups with short, conventional labels for their field: for engineering, for example, "Languages", "Software", "Lab Equipment", "Fabrication"; for business, "Software", "Data Analysis", "Languages". Keep a current group's label when it fits.
+- Order the groups by how much employers in their field care about them, and the skills in each group from most to least in demand.
+- Soft skills (teamwork, communication, leadership) are shown better through bullets than in a Skills list: put them in "soft".
+- If a skill could reasonably go in two groups, or you can't tell what it is, put it in "unsure" with the 1 to 3 groups it could go in, so the student can choose. Don't guess.
+
+Reply with only JSON: {"groups": [{"label": string, "items": [string]}], "unsure": [{"skill": string, "options": [string]}], "soft": [string]}`
   },
   gap: {
     maxTokens: 16000, effort: "medium",
@@ -125,7 +152,10 @@ Hard rules (these come first, even over fitting the posting):
 - Use a number only if it appears in the record. Never estimate or round up.
 
 How to write it:
-- Keep the resume's section titles and section order. Within each section, put the entries, bullets and skills most relevant to this job first.
+- Keep the resume's section titles and section order. Within each entry, put the bullets most relevant to this job first.
+${ORDER}
+${SKILLS}
+${STYLE}
 - You may move a relevant entry from the experience bank into the section where it fits. Keep education and contact details.
 - Each bullet is one or two lines (about 200 characters at most): a strong action verb, what they did, the tool or method, and the result. Use confirmed details to make bullets specific.
   Weak: "Worked on a team project for a class." Strong (only if the record says so): "Led a 4-person team to build a solar-powered cart in SolidWorks, wiring its Arduino speed controller."
@@ -136,17 +166,19 @@ How to write it:
 
 Also return:
 - "changes": each meaningful change and why it helps for this job.
+- "order_exceptions": for each section you deliberately put out of reverse chronological order, {"section": its title, "why": the reason}. Leave it empty when every section is in date order.
 - "cut": every bullet or entry you left out.
 - "suggestions" (never put these on the resume): up to 6 things that would make this application stronger and that the resume doesn't show yet. Favor things the record hints at but doesn't state (a tool their project probably used, coursework that fits the posting, a result they could put a number on), then skills from the posting close to what they already do. For each, say why it helps for this job and how they could add it based on what they already have: which entry it would go under, or one small, concrete step that would make it true. Never assume they have it.
 
 Write the "resume" key first, in the same shape as <resume>. Reply with only JSON:
-{"resume": <resume object>, "changes": [{"change": string, "why": string}], "cut": [string],
+{"resume": <resume object>, "changes": [{"change": string, "why": string}], "order_exceptions": [{"section": string, "why": string}], "cut": [string],
  "suggestions": [{"item": string, "why": string, "how": string}]}`;
     }
   },
   revise: {
     maxTokens: 16000, effort: "low",
-    build: d => `Here is a tailored one-page resume and some additions the student has confirmed are true. Work in only these additions, each where it fits best (a skill into the Skills section; a detail into the bullet of the entry it belongs to). Change nothing else except what's needed to stay on one page; if you must cut, cut the weakest bullet for this job and list it.
+    build: d => `Here is a tailored one-page resume and some additions the student has confirmed are true. Work in only these additions, each where it fits best (a detail into the bullet of the entry it belongs to; a skill into the Skills section). Change nothing else except what's needed to stay on one page; if you must cut, cut the weakest bullet for this job and list it. Keep the order of sections and entries as it is.
+${SKILLS}
 
 Hard rules: never invent anything beyond the additions as written; don't upgrade their level; keep every entry's heading, subheading, date and location unchanged; plain, specific wording.
 
@@ -165,7 +197,7 @@ ${J(obj(d.resume, 60000))}`
   },
   trim: {
     maxTokens: 16000, effort: "low",
-    build: d => `This resume runs past one page (about ${num(d.over, 5)} lines too long${d.pages > 1 ? ", it compiled to " + num(d.pages, 2) + " pages" : ""}). Cut the weakest, least relevant bullets (or shorten long ones) until it fits. Do not add or reword anything else, and keep every entry's heading, subheading, date and location unchanged.
+    build: d => `This resume runs past one page (about ${num(d.over, 5)} lines too long${d.pages > 1 ? ", it compiled to " + num(d.pages, 2) + " pages" : ""}). Cut the weakest, least relevant bullets (or shorten long ones) until it fits. Do not add or reword anything else, keep every entry's heading, subheading, date and location unchanged, and keep the order of sections, entries and skill groups.
 Write the "resume" key first. Reply with only JSON: {"resume": <same shape>, "cut": [string]}
 
 ${J(obj(d.resume, 60000))}`

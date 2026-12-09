@@ -1,9 +1,10 @@
 import { buildTex, estLines, BUDGET } from "./latex.js";
 import { enforce, norm } from "./rules.js";
 import { parsePartial, parseFinal } from "./partial-json.js";
-import { checkExtraction, checkTailored, checkGap, flaggedTerms, reconcileGap } from "./checks.js";
+import { checkExtraction, checkTailored, checkGap, checkBase, flaggedTerms, reconcileGap } from "./checks.js";
+import { sortByDate } from "./dates.js";
 import { compareResumes } from "./compare.js";
-import { mountEditor, tidy } from "./editor.js";
+import { mountEditor, tidy, blankResume } from "./editor.js";
 import { API_BASE } from "./config.js";
 
 /* ================= state ================= */
@@ -302,14 +303,15 @@ function marked(text, marks) {
 }
 function sheetHTML(r, marks) {
   if (!r) return '<div class="empty">Your resume prints here once Claude reads it.</div>';
-  let o = '<p class="nm">' + h(r.name) + '</p><p class="ct">' + (r.contact || []).filter(Boolean).map(c => h(c.text)).join(" | ") + "</p>";
+  let o = '<p class="nm">' + h(r.name) + '</p><p class="ct">' + (r.contact || []).filter(c => c && String(c.text || "").trim()).map(c => h(c.text)).join(" | ") + "</p>";
   for (const s of (r.sections || []).filter(Boolean)) {
     o += "<h4>" + h(s.title) + "</h4>";
-    if (s.kind === "skills") { for (const x of (s.rows || []).filter(Boolean)) o += '<div class="sk"><b>' + h(x.label) + "</b>: " + (x.items || []).map(i => marked(i, marks)).join(", ") + "</div>"; continue; }
-    for (const e of (s.entries || []).filter(Boolean)) {
+    if (s.kind === "skills") { for (const x of (s.rows || []).filter(Boolean)) o += '<div class="sk">' + (String(x.label || "").trim() ? "<b>" + h(x.label) + "</b>: " : "") + (x.items || []).map(i => marked(i, marks)).join(", ") + "</div>"; continue; }
+    // Blank entries and bullets (a resume being written from scratch has some) aren't drawn.
+    for (const e of (s.entries || []).filter(e => e && ["heading", "subheading", "date", "tools"].some(k => String(e[k] || "").trim()) || (e && (e.bullets || []).some(x => String(x).trim())))) {
       if (s.kind === "projects") o += '<div class="e"><div class="r"><div><b>' + h(e.heading) + "</b>" + (e.subheading ? " | <i>" + h(e.subheading) + "</i>" : "") + (e.tools ? " | <i>" + h(e.tools) + "</i>" : "") + "</div><span>" + h(e.date) + "</span></div>";
       else o += '<div class="e"><div class="r"><b>' + h(e.heading) + "</b><span>" + h(e.date) + '</span></div><div class="r"><i>' + h(e.subheading) + "</i><span><i>" + h(e.location) + "</i></span></div>";
-      const b = (e.bullets || []).filter(x => typeof x === "string");
+      const b = (e.bullets || []).filter(x => typeof x === "string" && x.trim());
       if (b.length) o += "<ul>" + b.map(x => "<li>" + marked(x, marks) + "</li>").join("") + "</ul>";
       o += "</div>";
     }
@@ -338,8 +340,10 @@ function livePreview(pick, label) {
 }
 function findingsHTML(list, title) {
   if (!list.length) return "";
-  const name = { error: "Probably wrong", check: "Check this", style: "Wording" };
-  return '<div class="findings"><h3>' + h(title) + "</h3>" + list.map(f => '<div class="finding ' + f.level + '"><span class="lvl">' + name[f.level] + ": " + h(f.where) + "</span><div>" + h(f.msg) + "</div>" + (f.text && f.text !== f.term ? "<q>" + h(f.text) + "</q>" : "") + "</div>").join("") + "</div>";
+  const name = { error: "Probably wrong", check: "Check this", style: "Polish" };
+  const fix = f => f.fix === "sort" ? '<div class="row"><button class="btn" type="button" data-fix="sort" data-si="' + f.si + '">Put ' + h(f.where) + " in date order</button></div>"
+    : f.fix === "group" ? '<div class="row"><button class="btn" type="button" data-fix="group">Group my skills</button></div>' : "";
+  return '<div class="findings"><h3>' + h(title) + "</h3>" + list.map(f => '<div class="finding ' + f.level + '"><span class="lvl">' + name[f.level] + ": " + h(f.where) + "</span><div>" + h(f.msg) + "</div>" + (f.text && f.text !== f.term ? "<q>" + h(f.text) + "</q>" : "") + fix(f) + "</div>").join("") + "</div>";
 }
 
 /* ================= pdf.js ================= */
@@ -408,7 +412,7 @@ function go(n, opt = {}) {
   { const ol = $("steps"), cur = ol.querySelector(".is-active"); if (cur && ol.scrollWidth > ol.clientWidth) ol.scrollLeft = cur.offsetLeft - (ol.clientWidth - cur.offsetWidth) / 2; }
   if (n === 0) renderHome();
   if (n === 1) renderReadChecks();
-  if (n === 2) { renderSkills(); renderBank(); }
+  if (n === 2) { renderSkills(); renderBank(); $("grp2Row").hidden = !S.resume; }
   if (n === 3) renderGap();
   if (n === 4) renderResult();
   else showSheet(S.resume, n === 0 ? "Your base resume" : "Your resume");
@@ -437,14 +441,14 @@ function remember() {
   const R = S.result; if (!R) return;
   if (!R.id) { R.id = newId(); R.at = Date.now(); }
   const g = S.gap || {}, prev = (S.history || []).find(x => x.id === R.id) || {};
-  const it = { id: R.id, at: R.at, updated: Date.now(), role: g.role || "", company: g.company || "", title: prev.title || "", jobLine: prev.jobLine || jobLine(S.job), job: S.job || "", resume: R.resume, changes: R.changes, cut: R.cut, warnings: R.warnings, findings: R.findings, yes: R.yes, suggestions: R.suggestions, added: R.added, gap: g, answers: S.answers };
+  const it = { id: R.id, at: R.at, updated: Date.now(), role: g.role || "", company: g.company || "", title: prev.title || "", jobLine: prev.jobLine || jobLine(S.job), job: S.job || "", resume: R.resume, notes: R.notes, changes: R.changes, cut: R.cut, warnings: R.warnings, findings: R.findings, yes: R.yes, suggestions: R.suggestions, added: R.added, gap: g, answers: S.answers };
   S.history = [it, ...(S.history || []).filter(x => x.id !== it.id)].slice(0, HISTORY_MAX);
   save(false); pushResume(it);
 }
 function openPast(id) {
   const it = (S.history || []).find(x => x.id === id); if (!it) return;
   S.gap = it.gap || {}; S.answers = it.answers || {}; S.job = it.job || ""; S.strong = {};
-  S.result = { id: it.id, at: it.at, resume: it.resume, changes: it.changes || [], cut: it.cut || [], warnings: it.warnings || [], findings: it.findings || [], yes: it.yes || [], suggestions: it.suggestions || [], added: it.added || [], pages: null };
+  S.result = { id: it.id, at: it.at, resume: it.resume, notes: it.notes || [], changes: it.changes || [], cut: it.cut || [], warnings: it.warnings || [], findings: it.findings || [], yes: it.yes || [], suggestions: it.suggestions || [], added: it.added || [], pages: null };
   save(false); go(4);
 }
 async function deletePast(id) {
@@ -465,6 +469,7 @@ function renderHome() {
   $("homeActions").innerHTML = acts.join("");
   $("homeHint").textContent = S.resume ? "Everything you've made and everything the tool knows about you. Anything you add here is used the next time Claude writes a resume, only where it fits the job." : "Start by reading your resume. After that, this page keeps your resumes, skills and experience in one place.";
 
+  $("grp0Row").hidden = !S.resume;
   // Your base resume comes first: everything else is built from it.
   if (S.resume) {
     $("hBase").innerHTML = '<div class="base"><div class="base-thumb" aria-hidden="true"><div class="sheet">' + sheetHTML(S.resume) + '</div></div><div class="base-info"><b class="base-name">' + h(S.resume.name || "Your resume") + '</b>' +
@@ -581,7 +586,30 @@ $("major").addEventListener("input", e => { S.major = e.target.value; save(false
 function renderReadChecks() {
   const f = S.resume && S.text ? checkExtraction(S.text, S.resume) : [];
   $("readChecks").innerHTML = findingsHTML(f, f.length ? "Compare these with your original" : "");
+  // Structure worth fixing before tailoring, whether the resume came from a PDF or was started here.
+  $("baseNotes").innerHTML = S.resume ? findingsHTML(checkBase(S.resume), "Suggestions for your base resume") : "";
 }
+$("baseNotes").addEventListener("click", e => {
+  const b = e.target.closest("[data-fix]"); if (!b) return;
+  if (b.dataset.fix === "group") { startGrouping(1); return; }
+  const sec = S.resume.sections[+b.dataset.si]; if (!sec) return;
+  sec.entries = sortByDate(sec.entries); save(true); showSheet(S.resume, "Your resume"); remountBaseEditor(); renderReadChecks();
+  $("s1").className = "status"; $("s1").textContent = "Put " + sec.title + " in date order, most recent first.";
+});
+function remountBaseEditor() { if (!$("baseEditor").hidden) mountEditor($("baseEditor"), S.resume, { onChange: baseEdited }); }
+function baseEdited(r) { save(true); showSheet(r, "Your resume"); renderReadChecks(); }
+// Start from scratch: a blank resume in the usual student order, filled in by hand. Claude adds nothing to it.
+$("scratch").addEventListener("click", () => {
+  const b = $("scratch");
+  if (S.resume && !b.dataset.sure) { b.dataset.sure = "1"; b.textContent = "Press again to replace your current resume with a blank one"; return; }
+  delete b.dataset.sure; b.textContent = "Start one from scratch";
+  S.resume = blankResume(); S.text = ""; S.result = null; S.gap = null; save(true);
+  $("fixBox").hidden = false; $("baseEditor").hidden = false; $("editBase").setAttribute("aria-expanded", "true"); $("editBase").textContent = "Done editing";
+  mountEditor($("baseEditor"), S.resume, { onChange: baseEdited });
+  showSheet(S.resume, "Your resume"); renderReadChecks();
+  $("s1").className = "status"; $("s1").textContent = "Fill in your resume below, one entry at a time. Only add what's true; nothing gets added for you.";
+  const first = $("baseEditor").querySelector('input[data-f="name"]'); if (first) first.focus();
+});
 $("read").addEventListener("click", async () => {
   const text = ($("paste").value || S.text || "").trim();
   if (text.length < 80) { $("s1").className = "status err"; $("s1").textContent = "Add your resume first: choose the PDF or paste the text."; return; }
@@ -610,14 +638,91 @@ async function pdfButton(btn, resume, statusEl, label) {
   catch (e) { statusEl.className = "status err"; statusEl.textContent = e && e.code === "login_required" ? ERR.login_required : e && e.code === "compile_failed" ? "The PDF didn't compile. Download the .tex and open it in Overleaf instead." : "Couldn't make the PDF right now. Try again in a minute."; return null; }
   finally { btn.disabled = false; }
 }
-$("basePdf").addEventListener("click", () => { tidy(S.resume); save(true); pdfButton($("basePdf"), S.resume, $("s1"), "Your resume (PDF)"); });
+$("basePdf").addEventListener("click", () => { tidy(S.resume); save(true); remountBaseEditor(); pdfButton($("basePdf"), S.resume, $("s1"), "Your resume (PDF)"); });
 $("editBase").addEventListener("click", () => {
   const box = $("baseEditor"), open = box.hidden;
   box.hidden = !open; $("editBase").setAttribute("aria-expanded", String(open)); $("editBase").textContent = open ? "Done editing" : "Edit by hand";
-  if (open) mountEditor(box, S.resume, { onChange: (r, structural) => { save(true); showSheet(r, "Your resume"); if (structural) renderReadChecks(); } });
+  if (open) mountEditor(box, S.resume, { onChange: baseEdited });
   else { tidy(S.resume); save(true); renderReadChecks(); showSheet(S.resume, "Your resume"); }
 });
-$("to2").addEventListener("click", () => go(2));
+$("to2").addEventListener("click", () => {
+  // Check a tidied copy first, so a half-filled resume keeps its blank lines to fill in.
+  const t = tidy(JSON.parse(J(S.resume)));
+  if (!String(t.name || "").trim() || !(t.sections || []).some(x => (x.entries || []).length)) { $("s1").className = "status err"; $("s1").textContent = "Add your name and at least one entry first."; return; }
+  S.resume = t; save(true); remountBaseEditor();
+  go(2);
+});
+
+/* ================= skill groups ================= */
+// Claude suggests groups for the skills on the base resume and the ones in the record; the person
+// renames groups, chooses where unclear skills go, and decides on soft skills before anything changes.
+const GRP = { 0: { box: "grp0", status: "s0", stop: "stop0" }, 1: { box: "grp1", status: "s1", stop: "stop1" }, 2: { box: "grp2", status: "s2", stop: "stop2" } };
+let grouping = null;
+function skillPool() {
+  const seen = new Set(), out = [];
+  for (const x of [...resumeSkills(), ...S.verified.map(v => v.skill)]) { const k = String(x || "").trim(); if (k && !seen.has(k.toLowerCase())) { seen.add(k.toLowerCase()); out.push(k); } }
+  return out;
+}
+async function startGrouping(where) {
+  const g = GRP[where], st = $(g.status), pool = skillPool();
+  if (pool.length < 2) { st.className = "status err"; st.textContent = "Add a few skills first: tick the ones you've used in step 2, or add your own."; return; }
+  const sk = (S.resume.sections || []).find(x => x.kind === "skills");
+  const r = await callClaude("group", { skills: pool, rows: ((sk && sk.rows) || []).map(x => ({ label: x.label })), major: S.major || "" }, { stopBtn: $(g.stop), statusEl: st, label: "Grouping your skills..." });
+  if (r === null) return;
+  if (!r || !Array.isArray(r.groups)) { st.className = "status err"; st.textContent = ERR.invalid_json; return; }
+  // Every skill is placed exactly once and spelled as the person wrote it; anything Claude dropped is asked about.
+  const key = x => String(x ?? "").trim().toLowerCase(), byKey = new Map(pool.map(x => [key(x), x])), used = new Set();
+  const take = x => { const k = key(x); if (!byKey.has(k) || used.has(k)) return null; used.add(k); return byKey.get(k); };
+  const groups = r.groups.map(x => ({ label: String((x && x.label) || "").trim().slice(0, 40) || "Skills", items: ((x && x.items) || []).map(take).filter(Boolean) })).filter(x => x.items.length);
+  const soft = (r.soft || []).map(take).filter(Boolean);
+  const unsure = (r.unsure || []).map(u => ({ skill: take(u && u.skill), options: ((u && u.options) || []).map(o => String(o).trim()).filter(Boolean).slice(0, 3) })).filter(u => u.skill);
+  for (const x of pool) if (!used.has(key(x))) unsure.push({ skill: x, options: [] });
+  grouping = { where, groups, unsure, soft };
+  renderGrouping();
+  st.className = "status"; st.textContent = unsure.length ? "Here are suggested groups. Choose where the rest should go." : "Here are suggested groups. Rename any, then use them.";
+}
+function renderGrouping() {
+  for (const k of Object.keys(GRP)) $(GRP[k].box).hidden = !grouping || +k !== grouping.where;
+  if (!grouping) return;
+  const G = grouping, box = $(GRP[G.where].box), labels = G.groups.map(x => x.label);
+  box.innerHTML = "<h4>Suggested skill groups</h4><p class='dim small'>Every skill stays exactly as you wrote it. Rename any group before you use them; you can fine-tune later with Edit by hand.</p>" +
+    G.groups.map((x, i) => '<div class="grp-row"><label class="sr" for="gl' + G.where + i + '">Name of group ' + (i + 1) + '</label><input type="text" id="gl' + G.where + i + '" data-glabel="' + i + '" value="' + h(x.label) + '" maxlength="40"><span>' + h(x.items.join(", ")) + "</span></div>").join("") +
+    (G.unsure.length ? "<p style='margin:16px 0 4px'><b>Where should these go?</b></p>" + G.unsure.map((u, j) => {
+      const opts = [...new Set([...u.options, ...labels])];
+      return '<div class="grp-ask"><label for="gu' + G.where + j + '"><b>' + h(u.skill) + "</b>" + (u.options.length > 1 ? '<span class="dim small"> could be ' + h(u.options.join(" or ")) + "</span>" : "") + "</label>" + '<select id="gu' + G.where + j + '" data-gunsure="' + j + '">' + '<option value="">Choose a group</option>' + opts.map(o => "<option>" + h(o) + "</option>").join("") + '<option value="__new">A new group</option></select>' +
+        '<input type="text" data-gnew="' + j + '" aria-label="New group for ' + h(u.skill) + '" placeholder="New group name, e.g. Lab Equipment" maxlength="40" hidden></div>';
+    }).join("") : "") +
+    (G.soft.length ? '<label class="toggle"><input type="checkbox" data-gsoft checked><span><b>Keep a Soft Skills group</b> (' + h(G.soft.join(", ")) + ')<br><span class="dim small">Recruiters look for these in your bullets more than in a list. Untick to leave them out of the Skills section; they stay in your record.</span></span></label>' : "") +
+    '<div class="row"><button class="btn btn-solid" type="button" data-gapply>Use these groups</button><button class="btn" type="button" data-gcancel>Cancel</button></div>';
+}
+for (const k of Object.keys(GRP)) {
+  const box = $(GRP[k].box);
+  box.addEventListener("input", e => { const i = e.target.dataset.glabel; if (i != null) grouping.groups[+i].label = e.target.value; });
+  box.addEventListener("change", e => { const j = e.target.dataset.gunsure; if (j != null) { const n = box.querySelector('[data-gnew="' + j + '"]'); n.hidden = e.target.value !== "__new"; if (!n.hidden) n.focus(); } });
+  box.addEventListener("click", e => {
+    if (e.target.closest("[data-gcancel]")) { grouping = null; renderGrouping(); $(GRP[k].status).textContent = ""; return; }
+    if (!e.target.closest("[data-gapply]")) return;
+    const G = grouping, st = $(GRP[k].status), rows = [];
+    const rowFor = label => { let r = rows.find(x => x.label.toLowerCase() === label.toLowerCase()); if (!r) { r = { label, items: [] }; rows.push(r); } return r; };
+    for (const x of G.groups) rowFor(x.label.trim() || "Skills").items.push(...x.items);
+    for (const [j, u] of G.unsure.entries()) {
+      const sel = box.querySelector('[data-gunsure="' + j + '"]').value, label = (sel === "__new" ? box.querySelector('[data-gnew="' + j + '"]').value : sel).trim();
+      if (!label) { st.className = "status err"; st.textContent = "Choose a group for " + u.skill + ", or name a new one."; box.querySelector(sel === "__new" ? '[data-gnew="' + j + '"]' : '[data-gunsure="' + j + '"]').focus(); return; }
+      rowFor(label).items.push(u.skill);
+    }
+    const keepSoft = G.soft.length && box.querySelector("[data-gsoft]").checked;
+    if (keepSoft) rowFor("Soft Skills").items.push(...G.soft);
+    else for (const x of G.soft) { const c = S.checks[x]; if (!c || !c.on) S.checks[x] = { on: true, ev: (c && c.ev) || "" }; }
+    let sk = (S.resume.sections || []).find(x => x.kind === "skills");
+    if (!sk) { sk = { kind: "skills", title: "Skills", rows: [] }; S.resume.sections.push(sk); }
+    sk.rows = rows.filter(x => x.items.length);
+    syncVerified(); grouping = null; renderGrouping(); save(true); showSheet(S.resume, "Your resume"); remountBaseEditor(); renderReadChecks();
+    if (S.step === 0) renderHome(); if (S.step === 2) renderSkills();
+    st.className = "status"; st.textContent = "Your skills are now in " + sk.rows.length + " group" + (sk.rows.length > 1 ? "s" : "") + " on your base resume. Use Edit by hand to fine-tune.";
+  });
+}
+$("grp0Btn").addEventListener("click", () => startGrouping(0));
+$("grp2Btn").addEventListener("click", () => startGrouping(2));
 
 /* ================= step 2: record ================= */
 function resumeSkills() {
@@ -720,6 +825,7 @@ $("gapOut").addEventListener("input", e => {
 $("getGap").addEventListener("click", async () => {
   const job = $("job").value.trim(); if (job.length < 40) { $("s3").className = "status err"; $("s3").textContent = "Paste the job description first."; return; }
   S.job = job; $("getGap").disabled = true;
+  tidy(S.resume);
   const g = await callClaude("gap", { resume: S.resume, bank: S.bank, verified: S.verified, facts: S.facts, job: job.slice(0, 30000) }, { stopBtn: $("stop3"), statusEl: $("s3"), label: "Comparing your record with the posting..." });
   $("getGap").disabled = false;
   if (g === null) return;
@@ -748,12 +854,14 @@ function finish(t, yes, prevCut, sameResume) {
   const allowed = [...resumeSkills(), ...S.verified.map(v => v.skill), ...yes.map(y => y.item)];
   for (const e of [...S.bank, ...((S.resume.sections || []).flatMap(s => s.entries || []))]) if (e.tools) allowed.push(...String(e.tools).split(/[,/]/));
   const corpus = S.text + J(S.resume) + J(S.verified) + J(yes) + J(S.bank) + J(S.facts);
-  const { resume, warnings } = enforce(S.resume, t.resume, allowed, corpus, S.bank);
-  const findings = checkTailored(S.resume, resume, { verified: S.verified, yes, posting: S.job, sourceText: S.text, bank: S.bank, facts: S.facts });
   const prev = S.result || {};
+  // Reasons for any break from date order: from this answer, or kept from the tailoring this one revises.
+  const orderWhy = Array.isArray(t.order_exceptions) ? t.order_exceptions : sameResume ? (prev.notes || []).filter(n => n.kind === "order") : [];
+  const { resume, warnings, notes } = enforce(S.resume, t.resume, allowed, corpus, S.bank, { orderWhy });
+  const findings = checkTailored(S.resume, resume, { verified: S.verified, yes, posting: S.job, sourceText: S.text, bank: S.bank, facts: S.facts });
   const sugg = Array.isArray(t.suggestions) ? t.suggestions.filter(x => x && x.item).slice(0, 8).map(x => ({ item: String(x.item), why: String(x.why || ""), how: String(x.how || "") })) : (prev.suggestions || []);
   const keep = sameResume && prev.id;
-  S.result = { id: keep ? prev.id : newId(), at: keep ? prev.at : Date.now(), resume, changes: Array.isArray(t.changes) ? t.changes : (prev.changes || []), cut: [...prevCut, ...(Array.isArray(t.cut) ? t.cut : [])], warnings, findings, yes, pages: null, suggestions: sugg, added: t.keepAdded ? (prev.added || []) : [] };
+  S.result = { id: keep ? prev.id : newId(), at: keep ? prev.at : Date.now(), resume, notes, changes: Array.isArray(t.changes) ? t.changes : (prev.changes || []), cut: [...prevCut, ...(Array.isArray(t.cut) ? t.cut : [])], warnings, findings, yes, pages: null, suggestions: sugg, added: t.keepAdded ? (prev.added || []) : [] };
   remember();
   save(false); $("s3").textContent = ""; go(4);
 }
@@ -775,6 +883,15 @@ async function makePdf(R) {
     $("trimBox").hidden = estLines(R.resume) <= BUDGET;
   }
 }
+// What Claude did that breaks a convention or adds structure: shown so the person can agree or undo it.
+function notesHTML(notes) {
+  const order = (notes || []).filter(n => n.kind === "order"), groups = (notes || []).filter(n => n.kind === "group");
+  if (!order.length && !groups.length) return "";
+  return '<div class="notes"><b>Check these choices</b><ul>' +
+    order.map(n => "<li><b>" + h(n.section) + " isn't in date order.</b> Claude's reason: " + h(n.why) + " If you'd rather keep most recent first, use Edit by hand to move the entries.</li>").join("") +
+    groups.map(n => "<li><b>New skill group" + (n.label ? ' "' + h(n.label) + '"' : "") + "</b> for " + h(Array.isArray(n.items) ? n.items.join(", ") : String(n.items || "").replace(/,/g, ", ")) + ". Rename it or move these skills with Edit by hand if another group fits better.</li>").join("") +
+    "</ul></div>";
+}
 function renderResult() {
   const R = S.result, g = S.gap; if (!R) return;
   const findings = R.findings || [];
@@ -787,7 +904,8 @@ function renderResult() {
     '<div class="warn" id="trimBox" hidden>This runs past one page. <div class="row" style="margin-top:10px"><button class="btn" id="trimBtn" type="button">Trim to one page</button></div></div>' +
     (findings.length ? '<div class="warn"><b>' + (errs ? errs + " thing" + (errs > 1 ? "s" : "") + " may not be true. Check before you send." : "A few things to check before you send.") + '</b><div class="row" style="margin-top:10px"><button class="btn" id="showFlags" type="button">Highlight them on the page</button><button class="btn" id="showPdf" type="button">Back to the PDF</button></div></div>' : "") +
     findingsHTML(findings, "Checks") +
-    (R.warnings.length ? '<div class="warn"><b>Removed automatically</b><ul>' + R.warnings.map(w => "<li>" + h(w) + "</li>").join("") + "</ul></div>" : "") +
+    (R.warnings.length ? '<div class="warn"><b>Fixed automatically</b><ul>' + R.warnings.map(w => "<li>" + h(w) + "</li>").join("") + "</ul></div>" : "") +
+    notesHTML(R.notes) +
     "<h3>Gap report</h3><p class='small'><b>Matched:</b> " + h((g.matched || []).map(m => m.item).join(", ") || "none") + "<br><b>Confirmed by you:</b> " + h(R.yes.map(y => y.item).join(", ") || "none") + "<br><b>Missing, not added:</b> " + h(missing.join(", ") || "none") + "</p>" +
     "<h3>What changed and why</h3>" + list(R.changes, c => "<li><b>" + h(c.change) + "</b> " + h(c.why) + "</li>") +
     (R.cut.length ? "<h3>Cut to fit one page</h3>" + list(R.cut, c => "<li>" + h(c) + "</li>") : "") +
