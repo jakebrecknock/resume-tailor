@@ -2,7 +2,7 @@
 Start first: node tests/e2e/mocks.mjs ; cd docs && python3 -m http.server 8000 ; cd worker && npx wrangler dev --port 8787
 (copy tests/e2e/dev.vars.example to worker/.dev.vars and run `npx wrangler d1 migrations apply resume-tailor --local` once).
 Run: python3 tests/e2e/e2e.py   (set PDFJS_DIR to a local pdfjs-dist/build folder if cdnjs is unreachable)"""
-import os, json, sys, zipfile, io
+import os, json, sys, zipfile, io, urllib.request, urllib.error
 from playwright.sync_api import sync_playwright
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -47,6 +47,7 @@ def wait_status(pg, sid, starts, timeout=30000):
 with sync_playwright() as p:
     b = p.chromium.launch()
     ctx, pg = page_for(b, 1440, 950)
+    urllib.request.urlopen("http://127.0.0.1:9300/reset").read()
     pg.goto(SITE); pg.evaluate("localStorage.clear()"); pg.reload(); pg.wait_for_timeout(600)
 
     # Signed out: Claude steps ask you to sign in.
@@ -70,7 +71,9 @@ with sync_playwright() as p:
     pg.click("#editBase"); pg.wait_for_selector("#baseEditor textarea")
     pg.locator('#baseEditor textarea[data-path="1.0.0"]').fill("Built a Python script that cleans sensor logs from 12 production lines")
     _first = pg.locator('#baseEditor textarea[data-path="1.0.0"]').input_value()
-    ok("hand editor updates the preview live", "cleans sensor logs" in pg.inner_text("#sheet"), pg.inner_text("#sheet")[:200])
+    try: wait_js(pg, "document.getElementById('sheet').innerText.includes('cleans sensor logs')", 5000); live = True
+    except TimeoutError: live = False
+    ok("hand editor updates the preview live", live, pg.inner_text("#sheet")[:200])
     pg.locator('#baseEditor [data-act="bDown"][data-path="1.0.0"]').click()
     st = json.loads(pg.evaluate("localStorage.getItem('resumeTailor.v1')"))
     ok("hand editor reorders bullets", st["resume"]["sections"][1]["entries"][0]["bullets"][1] == _first)
@@ -80,7 +83,8 @@ with sync_playwright() as p:
 
     # Step 2: record
     pg.click("#to2"); pg.click("#getSkills"); pg.wait_for_selector('[data-k="Teamwork"]')
-    pg.check('[data-k="Teamwork"]'); pg.fill('[data-ev="Teamwork"]', "Solar Cart team")
+    pg.fill("#newSkill", "Root cause analysis"); pg.click("#addSkill")
+    ok("a skill can be added without saying where", pg.is_checked('[data-k="Root cause analysis"]') and "error" not in pg.get_attribute("#s2", "class"))
     pg.click("#bankForm summary"); pg.select_option("#bkKind", "projects")
     pg.fill("#bkHead", "Wind Tunnel Rig"); pg.fill("#bkSub", "Builder"); pg.fill("#bkDate", "Fall 2025"); pg.fill("#bkTools", "Arduino")
     pg.fill("#bkFacts", "Built a small wind tunnel with an Arduino airspeed sensor for a fluids class"); pg.click("#bkAdd")
@@ -92,7 +96,12 @@ with sync_playwright() as p:
     pg.click("#getGap"); pg.wait_for_selector('[data-yn="0"]')
     ok("gap check flags a fake match", "six sigma" in pg.inner_text("#gapOut").lower() and "double-check" in pg.inner_text("#gapOut").lower())
     ok("strengthen questions shown", "make it stronger" in pg.inner_text("#gapOut").lower())
-    pg.click('[data-yn="0"][data-v="1"]'); pg.fill('[data-aev="0"]', "Solar Cart team")
+    gtxt = pg.inner_text("#gapOut")
+    ok("things Claude wrongly called missing are moved to matched", "moved them to matched" in gtxt and "Python programming: Skills (Tools)" in gtxt and "Excel: Skills (Tools)" in gtxt, gtxt[:600])
+    ok("only real questions are asked", pg.locator("[data-yn]").count() == 2)
+    pg.click('[data-yn="0"][data-v="1"]')
+    ok("saying where is optional when confirming", pg.is_enabled("#tailor"))
+    pg.fill('[data-aev="0"]', "Solar Cart team")
     pg.fill('[data-strong="0"]', "It flagged about 6 hours of downtime a week")
     pg.click("#tailor"); pg.wait_for_selector("#dlTex", timeout=20000)
 
@@ -102,6 +111,16 @@ with sync_playwright() as p:
     ok("unverified skill removed automatically", "Kubernetes" in out and "removed automatically" in out.lower())
     ok("experience-bank entry allowed onto resume", "Wind Tunnel Rig" in pg.evaluate("JSON.stringify(JSON.parse(localStorage.getItem('resumeTailor.v1')).result.resume)"))
     ok("confirmed detail saved to record", "6 hours" in pg.evaluate("localStorage.getItem('resumeTailor.v1')"))
+    # Side-by-side compare
+    pg.click("#cmpBtn"); pg.wait_for_selector("#cmp[open]")
+    right, left = pg.inner_html("#cmpRight"), pg.inner_html("#cmpLeft")
+    ok("compare shows both versions side by side", pg.is_visible("#cmpLeft") and pg.is_visible("#cmpRight"))
+    ok("compare marks new words and the added entry", "<ins>" in right and "Added from your record" in right, right[:300])
+    ok("compare summary counts the changes", "reworded" in pg.inner_text("#cmpSum") or "new bullet" in pg.inner_text("#cmpSum"), pg.inner_text("#cmpSum"))
+    ok("compare lists Claude's notes", "Moved Northfield first" in pg.text_content("#cmpWhy"))
+    pg.screenshot(path=os.path.join(HERE, "shot_compare.png"))
+    pg.keyboard.press("Escape"); ok("compare closes with Escape", not pg.is_visible("#cmp"))
+
     wait_js(pg, "document.getElementById('fit').textContent.startsWith('Compiled')", timeout=30000)
     ok("long version compiles past one page and offers trim", "pages" in pg.inner_text("#fit") and pg.is_visible("#trimBtn"), pg.inner_text("#fit"))
     pg.click("#showFlags"); ok("flagged words highlighted", pg.locator("#sheet mark.flag").count() > 0)
@@ -117,6 +136,17 @@ with sync_playwright() as p:
     ok("tailored PDF downloads", d.value.suggested_filename.endswith(".pdf"))
     with pg.expect_download() as d: pg.click("#dlZip")
     z = zipfile.ZipFile(d.value.path()); ok("Overleaf zip valid", z.namelist() == ["main.tex"] and z.testzip() is None)
+
+    # Suggestions: shown, never added until the person says they're true.
+    out = pg.inner_text("#resOut")
+    ok("end report suggests possible additions", "could make this application stronger" in out.lower() and "Statistical process control" in out)
+    ok("suggestions aren't on the resume", "Statistical process control" not in pg.evaluate("JSON.stringify(JSON.parse(localStorage.getItem('resumeTailor.v1')).result.resume)"))
+    pg.click('[data-sg-open="0"]'); pg.fill("#sgIn0", "Tracked control limits in the log script"); pg.click('[data-sg-add="0"]')
+    ok("confirming a suggestion offers to update", pg.is_visible("#reviseBtn"))
+    pg.click("#reviseBtn"); wait_js(pg, "!document.getElementById('reviseBtn') && JSON.parse(localStorage.getItem('resumeTailor.v1')).result.resume.sections.some(s => JSON.stringify(s).includes('Statistical process control'))", 20000)
+    st = json.loads(pg.evaluate("localStorage.getItem('resumeTailor.v1')"))
+    ok("confirmed suggestion is worked in and kept in the record", any(f["fact"] == "Tracked control limits in the log script" for f in st["facts"]) and not any(x["item"] == "Statistical process control" for x in st["result"]["suggestions"]))
+    ok("the addition isn't flagged as invented", "Statistical process control\" isn't" not in pg.inner_text("#resOut"))
     pg.screenshot(path=os.path.join(HERE, "shot_result.png"))
 
     # Quota: limit is 2 tailored resumes; trim doesn't count.
@@ -173,7 +203,7 @@ with sync_playwright() as p:
     pg.click("#acctBtn")
     with pg.expect_download() as d: pg.click("#exportBtn")
     data = json.load(open(d.value.path()))
-    ok("export has profile with experience and details", data["profile"] and data["profile"]["experienceBank"][0]["heading"] == "Wind Tunnel Rig" and len(data["profile"]["confirmedDetails"]) == 1, json.dumps(data)[:200])
+    ok("export has profile with experience and details", data["profile"] and data["profile"]["experienceBank"][0]["heading"] == "Wind Tunnel Rig" and len(data["profile"]["confirmedDetails"]) == 2, json.dumps(data["profile"])[:600])
     pg.click("#acctClose")
 
     # Remembered on a new device.
@@ -181,7 +211,7 @@ with sync_playwright() as p:
     pg2.goto(SITE); pg2.evaluate("localStorage.clear()"); pg2.reload(); pg2.wait_for_timeout(500)
     sign_in(pg2); pg2.wait_for_timeout(800)
     st = json.loads(pg2.evaluate("localStorage.getItem('resumeTailor.v1')"))
-    ok("profile follows the user to a new device", st["resume"] and st["resume"]["name"] == "Alex J. Rivera" and st["bank"][0]["heading"] == "Wind Tunnel Rig" and any(v["skill"] == "Teamwork" for v in st["verified"]))
+    ok("profile follows the user to a new device", st["resume"] and st["resume"]["name"] == "Alex J. Rivera" and st["bank"][0]["heading"] == "Wind Tunnel Rig" and any(v["skill"] == "Teamwork" for v in st["verified"]), [v["skill"] for v in st["verified"]])
     pg2.keyboard.press("2"); pg2.screenshot(path=os.path.join(HERE, "shot_phone_record.png"), full_page=True)
 
     # Turning off remember deletes server copy; delete account works.

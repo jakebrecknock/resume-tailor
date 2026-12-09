@@ -67,6 +67,46 @@ export function checkGap(r, gap, bank = [], verified = []) {
   return (gap && gap.matched || []).filter(m => m && m.item && !known(res, m.item)).map(m => ({ level: "check", where: "Gap report", text: m.item, msg: "Marked as matched, but these words aren't in your resume or record. Make sure it really is." }));
 }
 
+// Step 3: Claude sometimes calls something missing that is in the record (e.g. "Python" sitting in
+// the Skills list). Every "possibly true" and "missing" item is searched for in the whole record;
+// found ones move to "matched" with where they were found. Matching is on whole words and phrases.
+const FLUFF = new Set("experience experienced with in of knowledge proficiency proficient familiarity familiar understanding working strong solid basic good excellent ability skills skill using use and or the a an hands-on hands on programming language languages coding scripting".split(" "));
+function keyWords(item) { return words(item).filter(w => !FLUFF.has(w)); }
+function phraseIn(c, ws) { if (!ws.length) return false; if (ws.length === 1) return c.set.has(ws[0]) || c.grams.has(ws[0]); return c.grams.has(ws.join("")); }
+// "Python or Java" needs either; "Python, Java" needs both; a plain phrase must appear as written.
+function foundIn(c, item) {
+  const raw = String(item || "");
+  const alts = raw.split(/\s+or\s+|\//i).map(x => x.trim()).filter(Boolean);
+  const all = x => x.split(/,|\s+and\s+|&/i).map(y => keyWords(y)).filter(ws => ws.length).every(ws => phraseIn(c, ws));
+  const anyAlt = alts.length > 1 && alts.some(a => keyWords(a).length && all(a));
+  const parts = raw.split(/,|\s+and\s+|&/i).map(y => keyWords(y)).filter(ws => ws.length);
+  if (!parts.length || parts.some(ws => ws.length > 3)) return false;
+  return anyAlt || all(raw);
+}
+function whereFound(item, r, bank, verified) {
+  const hit = x => foundIn(corpusOf(x), item);
+  const secs = (r && r.sections) || [];
+  for (const s of secs.filter(x => x.kind === "skills")) for (const row of s.rows || []) if (hit(row.items || [])) return s.title + (row.label ? " (" + row.label + ")" : "");
+  for (const s of secs.filter(x => x.kind !== "skills")) for (const e of s.entries || []) if (hit([e.heading, e.subheading, e.tools, ...(e.bullets || [])])) return s.title + ": " + [e.heading, e.subheading].filter(Boolean).join(", ");
+  for (const e of bank || []) if (hit([e.heading, e.subheading, e.tools, ...(e.bullets || [])])) return "Your added experience: " + e.heading;
+  const v = (verified || []).find(v => hit([v.skill]));
+  if (v) return "Your skills" + (v.where ? " (" + v.where + ")" : "");
+  return "";
+}
+export function reconcileGap(r, gap, bank = [], verified = [], facts = []) {
+  if (!gap) return { gap, moved: [] };
+  const record = corpusOf(r, bank, verified, facts);
+  const moved = [];
+  const keep = list => (list || []).filter(x => {
+    if (!x || !x.item || !foundIn(record, x.item)) return true;
+    moved.push({ item: x.item, where: whereFound(x.item, r, bank, verified) || "Your record" });
+    return false;
+  });
+  const g = { ...gap, possibly_true: keep(gap.possibly_true), not_true: keep(gap.not_true) };
+  g.matched = [...(gap.matched || []), ...moved];
+  return { gap: g, moved };
+}
+
 // Step 4: review the tailored resume against the original, your answers and the posting.
 export function checkTailored(orig, t, { verified = [], yes = [], posting = "", sourceText = "", bank = [], facts = [] } = {}) {
   const out = [];

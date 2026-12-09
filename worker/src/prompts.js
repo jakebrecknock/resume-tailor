@@ -9,12 +9,30 @@ A section is one of:
  {"kind": "projects", "title": string, "entries": [{"heading": string, "subheading": string, "tools": string, "date": string, "bullets": [string]}]}
  {"kind": "skills", "title": string, "rows": [{"label": string, "items": [string]}]}`;
 
-export const SYSTEM = "You are the engine of a resume tailoring tool. Reply with only the JSON the user asks for: no prose, no Markdown, no code fences. Never invent facts about the person.";
+export const SYSTEM = `You are the engine of a resume tool for students and early-career job seekers. People send what you write to real employers, and an invented or inflated claim can cost them an offer or a job later, so everything you write must trace to the person's own record: their resume, the experience and skills they've added, and details they've confirmed. When the record doesn't show something, say so plainly instead of filling the gap.
+
+Reply with only the JSON the task asks for: no prose, no Markdown, no code fences.`;
 
 const J = o => JSON.stringify(o);
 const str = (v, max) => { if (typeof v !== "string") throw new Error("expected text"); return v.slice(0, max); };
 const obj = (v, max) => { const s = J(v ?? null); if (s.length > max) throw new Error("data too large"); return v; };
 const num = (v, d) => (Number.isFinite(+v) ? Math.max(0, Math.min(200, +v)) : d);
+
+const record = d => `<resume>
+${J(obj(d.resume, 60000))}
+</resume>
+
+<experience_bank>
+${J(obj(d.bank || [], 30000))}
+</experience_bank>
+
+<verified_skills>
+${J(obj(d.verified, 20000))}
+</verified_skills>
+
+<confirmed_details>
+${J(obj(d.facts || [], 20000))}
+</confirmed_details>`;
 
 // maxTokens is a cap on thinking plus the answer (Claude Sonnet 5.5 thinks before answering);
 // you pay only for what's used. effort sets how much thinking each step gets.
@@ -49,99 +67,104 @@ Reply with only JSON: {"groups": [{"name": string, "skills": [string]}]}`
   },
   gap: {
     maxTokens: 16000, effort: "medium",
-    build: d => `You compare a student's full record with a job posting and report gaps. Be honest: never treat something as matched unless the record shows it.
+    // The record and posting come first and the instructions last; the student answers the questions before anything is rewritten.
+    build: d => `${record(d)}
 
-The record is: their resume, experience they added that isn't on the resume (the experience bank), their verified skills, and details they've confirmed before.
+<job_posting>
+${str(d.job, 30000)}
+</job_posting>
 
-1. From the posting, pull out the required qualifications, preferred qualifications, tools/languages/equipment, and repeated keywords, using the posting's exact wording.
-2. Sort every required item, preferred item and tool into exactly one list:
- - "matched": shown in the record. Say where (section and entry, or "experience bank" or "verified skills").
- - "possibly_true": not in the record, but the record makes it plausible. Write one short question asking the student to confirm it and say where they used it.
- - "not_true": no evidence in the record. Give one honest, specific way to build it (a course type, a small project, a certification, a club). Never suggest wording that implies they have it.
-3. "strengthen": up to 5 questions that would make the most relevant entries stronger for this job, by drawing out true specifics the record doesn't have yet: numbers (how many, how often, how much time or money), scope (who used it, team size), tools, and results. Ask about one entry per question, name the entry exactly as "heading, subheading", and never suggest an answer.
+Above is a student's record and a job posting. The record has four parts: their resume; the experience bank (real experience they added that isn't on the resume); verified skills (each skill and, if they said, where they used it); and details they've confirmed before.
+
+Write a gap report so the student can see, before anything on their resume changes, how they line up with this job.
+
+1. From the posting, pull out the required qualifications, preferred qualifications, tools/languages/equipment, and repeated keywords or phrases (like "test plans" or "cross-functional"), in the posting's exact wording.
+2. Before calling anything missing, search the whole record for it: every Skills list, every bullet, every tools field, the experience bank, verified skills and confirmed details. Anything named there, or an obvious equivalent ("Python" for "Python programming", "C/C++" for "C++"), is matched.
+3. Put every required item, preferred item and tool in exactly one list:
+ - "matched": the record shows it. Say where: the section and entry (as "Section: heading"), "experience bank", or "verified skills".
+ - "possibly_true": the record doesn't show it, but something in the record makes it plausible (a related course, a project that likely used it). Ask one short question that lets the student confirm it and say where they used it. Never assume the answer.
+ - "not_true": nothing in the record points to it. Give one honest, specific way to build it: a kind of course, a small project, a certification or a club. Never suggest wording that implies they already have it.
+4. "strengthen": up to 5 questions that would make the entries most relevant to this job stronger by drawing out true specifics the record doesn't have yet: numbers (how many, how often, how much time or money), scope (who used it, how big the team was), tools, and results. One entry per question, named exactly as "heading, subheading". Never suggest an answer.
 
 Reply with only JSON:
 {"role": string, "company": string, "required": [string], "preferred": [string], "tools": [string], "keywords": [string],
  "matched": [{"item": string, "where": string}],
  "possibly_true": [{"item": string, "question": string}],
  "not_true": [{"item": string, "how_to_build": string}],
- "strengthen": [{"entry": string, "question": string}]}
-
-Resume (JSON):
-${J(obj(d.resume, 60000))}
-
-Experience bank (JSON):
-${J(obj(d.bank || [], 30000))}
-
-Verified skills (skill and where used):
-${J(obj(d.verified, 20000))}
-
-Confirmed details:
-${J(obj(d.facts || [], 20000))}
-
-Job posting:
-"""
-${str(d.job, 30000)}
-"""`
+ "strengthen": [{"entry": string, "question": string}]}`
   },
   tailor: {
     maxTokens: 24000, effort: "medium",
     build: d => {
       const g = obj(d.gap, 30000) || {};
-      return `Write the strongest true one-page resume for this student and this job posting. This is not a light edit of their current resume: choose, order and write the content that best proves they fit the job, using only things they have actually done. Return the same JSON shape as the resume.
+      return `${record(d)}
 
-What you may use (the student's record):
-- Their current resume.
-- The experience bank: real experience they added that isn't on the resume yet.
-- Their verified skills (skill and where used).
-- Confirmed details: specifics they confirmed, such as numbers, scope and results.
-- Items they confirmed for this job.
-
-Hard rules:
-- Never invent experience, tools, numbers, titles, dates, employers, schools, course names or awards. Every claim must trace to the record.
-- Every entry's heading, subheading, date and location must be copied exactly from the resume or the experience bank.
-- You may add an entry from the experience bank to the section that fits it, and you may drop entries that are weaker for this job. Keep education and contact details.
-- Never add or imply the "not confirmed" items.
-- Don't upgrade the level of anything (a class project is not production work; "helped" doesn't become "led").
-- Numbers only if they appear in the record. Never estimate or round up.
-- Keep the resume's section titles and order. Within a section, put the most relevant entries, bullets and skills first.
-- Each bullet is one or two lines (at most about 200 characters): strong action verb, what they did, the tool or method, and the result. Use confirmed details to make bullets specific. Mirror the posting's wording only where it truthfully describes what the student did.
-- Skills section: lead with what the posting asks for that the student has. Drop low-relevance items if space is tight.
-- Plain, specific wording. No filler such as "results-driven", "passionate", "dynamic", "leveraged".
-- One page: the page holds about ${num(d.budget, 58)} lines of text and the current resume uses about ${num(d.now, 50)}. Cut the weakest, least relevant bullets to fit and list each cut.
-
-Write the "resume" key first. Reply with only JSON:
-{"resume": <resume object, same shape as below>, "changes": [{"change": string, "why": string}], "cut": [string]}
-
-Resume (JSON):
-${J(obj(d.resume, 60000))}
-
-Experience bank (JSON):
-${J(obj(d.bank || [], 30000))}
-
-Verified skills (skill and where used):
-${J(obj(d.verified, 20000))}
-
-Confirmed details:
-${J(obj(d.facts || [], 20000))}
-
-Confirmed for this job (item and where used):
+<confirmed_for_this_job>
 ${J(obj(d.yes, 10000))}
+</confirmed_for_this_job>
 
-Not confirmed, never add:
+<not_confirmed_never_add>
 ${J(obj(d.no, 10000))}
+</not_confirmed_never_add>
 
-What the posting asks for:
+<what_the_posting_asks_for>
 ${J({ required: g.required, preferred: g.preferred, tools: g.tools, keywords: g.keywords })}
+</what_the_posting_asks_for>
 
-Job posting:
-"""
+<job_posting>
 ${str(d.job, 30000)}
-"""`;
+</job_posting>
+
+Above is a student's full record and a job posting they're applying to. Write the strongest true one-page resume for this job. This is not a light edit of their current resume: choose, order and word the content that best proves they fit this job, using only things they have actually done.
+
+Hard rules (these come first, even over fitting the posting):
+- Never invent experience, tools, numbers, titles, dates, employers, schools, course names or awards. Every claim must trace to the record or to <confirmed_for_this_job>.
+- Never add or imply anything in <not_confirmed_never_add>.
+- Copy every entry's heading, subheading, date and location exactly from the resume or the experience bank.
+- Don't upgrade anything's level: "exposure to" stays exposure, a class project isn't production work, and "helped" doesn't become "led".
+- Use a number only if it appears in the record. Never estimate or round up.
+
+How to write it:
+- Keep the resume's section titles and section order. Within each section, put the entries, bullets and skills most relevant to this job first.
+- You may move a relevant entry from the experience bank into the section where it fits. Keep education and contact details.
+- Each bullet is one or two lines (about 200 characters at most): a strong action verb, what they did, the tool or method, and the result. Use confirmed details to make bullets specific.
+  Weak: "Worked on a team project for a class." Strong (only if the record says so): "Led a 4-person team to build a solar-powered cart in SolidWorks, wiring its Arduino speed controller."
+- Mirror the posting's wording only where it truthfully describes what the student did.
+- Skills section: lead with what the posting asks for that the student has; drop low-relevance items if space is tight. A verified skill with no "where" may go in the Skills section, but don't write it into a bullet unless the record shows where it was used.
+- Plain, specific wording. No filler such as "results-driven", "passionate", "dynamic", "detail-oriented", "leveraged" or "synergy".
+- One page: the page holds about ${num(d.budget, 58)} lines of text and the current resume uses about ${num(d.now, 50)}. To fit, cut the weakest, least relevant bullets first; leave out a whole entry only if it has nothing to do with this job. List every cut.
+
+Also return:
+- "changes": each meaningful change and why it helps for this job.
+- "cut": every bullet or entry you left out.
+- "suggestions" (never put these on the resume): up to 6 things that would make this application stronger and that the resume doesn't show yet. Favor things the record hints at but doesn't state (a tool their project probably used, coursework that fits the posting, a result they could put a number on), then skills from the posting close to what they already do. For each, say why it helps for this job and how they could add it based on what they already have: which entry it would go under, or one small, concrete step that would make it true. Never assume they have it.
+
+Write the "resume" key first, in the same shape as <resume>. Reply with only JSON:
+{"resume": <resume object>, "changes": [{"change": string, "why": string}], "cut": [string],
+ "suggestions": [{"item": string, "why": string, "how": string}]}`;
     }
   },
+  revise: {
+    maxTokens: 16000, effort: "low",
+    build: d => `Here is a tailored one-page resume and some additions the student has confirmed are true. Work in only these additions, each where it fits best (a skill into the Skills section; a detail into the bullet of the entry it belongs to). Change nothing else except what's needed to stay on one page; if you must cut, cut the weakest bullet for this job and list it.
+
+Hard rules: never invent anything beyond the additions as written; don't upgrade their level; keep every entry's heading, subheading, date and location unchanged; plain, specific wording.
+
+Write the "resume" key first. Reply with only JSON: {"resume": <same shape>, "changes": [{"change": string, "why": string}], "cut": [string]}
+
+Confirmed additions (item and what the student said):
+${J(obj(d.additions, 10000))}
+
+Job posting (for deciding where things fit):
+"""
+${str(d.job || "", 30000)}
+"""
+
+Resume (JSON):
+${J(obj(d.resume, 60000))}`
+  },
   site: {
-    maxTokens: 8000, effort: "medium",
+    maxTokens: 12000, effort: "medium",
     build: d => `Write the text for a one-page personal website for this student, using only their record below, and pick the design theme that fits them best.
 
 Writing rules:
@@ -163,7 +186,7 @@ Reply with only JSON:
  "why": string (one sentence: why this theme fits them),
  "headline": string (one line, under 80 characters, what they study or do),
  "about": string (2 or 3 sentences),
- "highlights": [{"title": string (copied from an entry heading), "subtitle": string (copied from its subheading), "date": string (copied), "blurb": string (one or two sentences)}] (3 to 6, strongest first),
+ "highlights": [{"title": string (copied from an entry heading), "subtitle": string (copied from its subheading), "date": string (copied), "blurb": string (one or two sentences on what they did and why it mattered, in different words from that entry's bullets, which are shown below it)}] (3 to 6, strongest first),
  "skills": [{"label": string, "items": [string]}] (only skills in the record)}
 
 Resume (JSON):

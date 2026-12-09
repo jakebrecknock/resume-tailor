@@ -1,7 +1,8 @@
 import { buildTex, estLines, BUDGET } from "./latex.js";
 import { enforce, norm } from "./rules.js";
 import { parsePartial, parseFinal } from "./partial-json.js";
-import { checkExtraction, checkTailored, checkGap, flaggedTerms } from "./checks.js";
+import { checkExtraction, checkTailored, checkGap, flaggedTerms, reconcileGap } from "./checks.js";
+import { compareResumes } from "./compare.js";
 import { buildSite, THEMES, DEFAULT_SHOW } from "./site.js";
 import { mountEditor, tidy } from "./editor.js";
 import { API_BASE } from "./config.js";
@@ -105,7 +106,7 @@ async function callClaude(task, data, { stopBtn, statusEl, label, onText }) {
     statusEl.textContent = e && e.code === "cancelled" ? "Stopped." : failText(e);
     if (e && ["invalid_json", "truncated", "offline", "upstream_error", "busy"].includes(e.code)) report(e.code);
     return null;
-  } finally { clearInterval(tick); stopBtn.hidden = true; document.querySelector(".led").classList.remove("busy"); if (me) refreshMe(); }
+  } finally { clearInterval(tick); if (onText && onText.cancel) onText.cancel(); stopBtn.hidden = true; document.querySelector(".led").classList.remove("busy"); if (me) refreshMe(); }
 }
 
 async function compilePdf(resume) {
@@ -285,7 +286,11 @@ function showSheet(r, label, live, marks) {
 function livePreview(pick, label) {
   let last = 0, timer = null, latest = "";
   const draw = () => { timer = null; last = Date.now(); const p = parsePartial(latest); const r = p && pick(p); if (r && typeof r === "object") showSheet(r, label, true); };
-  return text => { latest = text; if (timer) return; timer = setTimeout(draw, Math.max(0, 250 - (Date.now() - last))); };
+  let done = false;
+  const fn = text => { if (done) return; latest = text; if (timer) return; timer = setTimeout(draw, Math.max(0, 250 - (Date.now() - last))); };
+  // Called when the answer is complete, so a late partial draw can't replace the finished page.
+  fn.cancel = () => { done = true; clearTimeout(timer); timer = null; };
+  return fn;
 }
 function findingsHTML(list, title) {
   if (!list.length) return "";
@@ -342,9 +347,14 @@ function zipFiles(files) {
 /* ================= steps ================= */
 const NAMES = ["Resume", "Record", "Job", "Result", "Website"];
 function canGo(n) { return n === 1 || (n === 2 && !!S.resume) || (n === 3 && !!S.resume && S.verified.length > 0) || (n === 4 && !!S.result) || (n === 5 && !!S.resume); }
-function go(n) {
+// Steps are in the browser history, so Back and Forward move between them.
+function go(n, opt = {}) {
   if (!canGo(n)) return;
+  const moved = S.step !== n;
   S.step = n; save(false);
+  if (!opt.fromHistory && !/^#login/.test(location.hash)) {
+    try { if (moved && !opt.replace) history.pushState({ step: n }, "", "#step-" + n); else history.replaceState({ step: n }, "", "#step-" + n); } catch {}
+  }
   for (let i = 1; i <= 5; i++) $("p" + i).hidden = i !== n;
   const done = [!!S.resume, S.verified.length > 0, !!S.gap, !!S.result, !!(S.site && S.site.copy)];
   $("steps").innerHTML = NAMES.map((t, i) => '<li><button type="button" data-go="' + (i + 1) + '"' + (i + 1 === n ? ' class="is-active" aria-current="step"' : "") + (canGo(i + 1) ? "" : " disabled") + "><kbd>" + (i + 1) + "</kbd>" + t + (done[i] && i + 1 !== n ? '<span class="done" aria-label="done">ok</span>' : "") + "</button></li>").join("");
@@ -354,7 +364,10 @@ function go(n) {
   if (n === 4) renderResult();
   else if (n === 5) renderSite();
   else showSheet(S.resume, "Your resume");
+  // When the person moved on, bring the new step's heading into view and give it focus.
+  if (moved && !opt.replace) { const hd = $("p" + n).querySelector("h2"); if (hd.getBoundingClientRect().top < 0) hd.scrollIntoView({ block: "start" }); hd.focus({ preventScroll: true }); }
 }
+window.addEventListener("popstate", e => { const n = e.state && e.state.step; if (n && canGo(n)) go(n, { fromHistory: true }); });
 $("steps").addEventListener("click", e => { const b = e.target.closest("[data-go]"); if (b) go(+b.dataset.go); });
 
 /* ================= step 1: resume ================= */
@@ -431,9 +444,10 @@ function resumeSkills() {
   return out;
 }
 function ensureCheck(name, ev, on) { const k = String(name).trim(); if (k && !S.checks[k]) S.checks[k] = { on: !!on, ev: ev || "" }; }
-function syncVerified() { S.verified = Object.entries(S.checks).filter(([, c]) => c.on && c.ev.trim()).map(([skill, c]) => ({ skill, where: c.ev.trim() })); }
+function syncVerified() { S.verified = Object.entries(S.checks).filter(([, c]) => c.on).map(([skill, c]) => ({ skill, where: String(c.ev || "").trim() })); }
 function renderSkills() {
   for (const it of resumeSkills()) ensureCheck(it, "Listed on my resume", true);
+  const onResume = new Set(resumeSkills().map(x => String(x).trim()));
   const groups = [{ name: "On your resume", skills: resumeSkills() }, ...(S.groups || [])];
   const custom = Object.keys(S.checks).filter(k => !groups.some(g => g.skills.some(x => String(x).trim() === k)));
   if (custom.length) groups.push({ name: "Added by you", skills: custom });
@@ -441,16 +455,16 @@ function renderSkills() {
   $("skillList").innerHTML = groups.map(g => {
     const rows = g.skills.filter(x => { const k = norm(x); if (!k || seen.has(k)) return false; seen.add(k); return true; }).map(x => {
       const k = String(x).trim(); ensureCheck(k, "", false); const c = S.checks[k];
-      return '<div class="sk' + (c.on && !c.ev.trim() ? " bad" : "") + '"><input type="checkbox" data-k="' + h(k) + '" aria-label="I have used ' + h(k) + '"' + (c.on ? " checked" : "") + "><div><b>" + h(k) + "</b></div>" +
-        (c.on ? '<div class="ev"><input type="text" data-ev="' + h(k) + '" value="' + h(c.ev) + '" placeholder="Where? e.g. a course, project, job or club"></div>' : "") + "</div>";
+      return '<div class="sk"><input type="checkbox" data-k="' + h(k) + '" aria-label="I have used ' + h(k) + '"' + (c.on ? " checked" : "") + "><div><b>" + h(k) + "</b></div>" +
+        (c.on && !onResume.has(k) ? '<div class="ev"><input type="text" data-ev="' + h(k) + '" value="' + h(c.ev) + '" placeholder="Optional: where? e.g. a class, project or job" aria-label="Where you used ' + h(k) + '"></div>' : "") + "</div>";
     }).join("");
     return rows ? '<div class="grp"><h3>' + h(g.name) + "</h3>" + rows + "</div>" : "";
   }).join("");
   countVerified();
 }
-function countVerified() { const on = Object.values(S.checks).filter(c => c.on); const ok = on.filter(c => c.ev.trim()); $("vCount").textContent = ok.length + " skills verified, " + S.bank.length + " added experience, " + S.facts.length + " confirmed details" + (on.length > ok.length ? ". " + (on.length - ok.length) + " skills still need where you used them" : ""); }
-$("skillList").addEventListener("change", e => { const k = e.target.dataset.k; if (k != null) { S.checks[k].on = e.target.checked; syncVerified(); save(true); renderSkills(); if (e.target.checked) { const ev = document.querySelector('[data-ev="' + CSS.escape(k) + '"]'); if (ev) ev.focus(); } } });
-$("skillList").addEventListener("input", e => { const k = e.target.dataset.ev; if (k != null) { S.checks[k].ev = e.target.value; e.target.closest(".sk").classList.toggle("bad", !e.target.value.trim()); syncVerified(); countVerified(); save(true); } });
+function countVerified() { const on = Object.values(S.checks).filter(c => c.on).length; $("vCount").textContent = on + " skills, " + S.bank.length + " added experience, " + S.facts.length + " confirmed details"; }
+$("skillList").addEventListener("change", e => { const k = e.target.dataset.k; if (k != null) { S.checks[k].on = e.target.checked; syncVerified(); save(true); renderSkills(); } });
+$("skillList").addEventListener("input", e => { const k = e.target.dataset.ev; if (k != null) { S.checks[k].ev = e.target.value; syncVerified(); countVerified(); save(true); } });
 $("getSkills").addEventListener("click", async () => {
   $("getSkills").disabled = true;
   const g = await callClaude("skills", { major: S.major || $("major").value }, { stopBtn: $("stop2"), statusEl: $("s2"), label: "Gathering common skills..." });
@@ -458,11 +472,10 @@ $("getSkills").addEventListener("click", async () => {
   if (g === null) return;
   if (!g || !Array.isArray(g.groups)) { $("s2").className = "status err"; $("s2").textContent = ERR.invalid_json; return; }
   S.groups = g.groups.map(x => ({ name: String(x.name || ""), skills: (x.skills || []).map(String) })); save(false);
-  $("s2").textContent = "Tick the ones you've used and say where."; renderSkills();
+  $("s2").textContent = "Tick the ones you've used. Saying where is optional, but it lets Claude mention the skill in the right bullet."; renderSkills();
 });
 $("addSkill").addEventListener("click", () => {
   const k = $("newSkill").value.trim(), ev = $("newEv").value.trim(); if (!k) return;
-  if (!ev) { $("s2").className = "status err"; $("s2").textContent = "Say where you used " + k + "."; return; }
   S.checks[k] = { on: true, ev }; $("newSkill").value = ""; $("newEv").value = ""; syncVerified(); save(true); renderSkills();
 });
 const KIND = { experience: "Job or internship", projects: "Project", other: "Club, activity or research" };
@@ -484,8 +497,6 @@ $("bkAdd").addEventListener("click", () => {
   $("bankForm").open = false; $("s2").className = "status"; $("s2").textContent = "Added " + heading + " to your record."; save(true); renderBank();
 });
 $("to3").addEventListener("click", () => {
-  const missing = Object.entries(S.checks).filter(([, c]) => c.on && !c.ev.trim());
-  if (missing.length) { $("s2").className = "status err"; $("s2").textContent = "Say where you used: " + missing.map(([k]) => k).join(", ") + ". Or untick them."; return; }
   syncVerified();
   if (!S.verified.length) { $("s2").className = "status err"; $("s2").textContent = "Tick at least one skill you've used."; return; }
   save(true); go(3);
@@ -499,11 +510,12 @@ function renderGap() {
   const g = S.gap; if (!g) { $("gapOut").innerHTML = ""; $("tailorRow").hidden = true; return; }
   const qs = (g.possibly_true || []).map((q, i) => { const a = S.answers[q.item] || {};
     return '<div class="q"><b>' + h(q.item) + '</b><div class="dim small">' + h(q.question) + '</div><div class="yn"><button type="button" data-yn="' + i + '" data-v="1" aria-pressed="' + (a.yes === true) + '">Yes</button><button type="button" data-yn="' + i + '" data-v="0" aria-pressed="' + (a.yes === false) + '">No</button></div>' +
-      (a.yes ? '<input type="text" data-aev="' + i + '" value="' + h(a.ev || "") + '" placeholder="Where did you use it? e.g. a course, project or job">' : "") + "</div>"; }).join("");
+      (a.yes ? '<input type="text" data-aev="' + i + '" value="' + h(a.ev || "") + '" placeholder="Optional: where? Lets Claude put it in the right bullet">' : "") + "</div>"; }).join("");
   const strong = (g.strengthen || []).map((q, i) => '<div class="strong-q"><span class="dim small">' + h(q.entry) + "</span><div>" + h(q.question) + '</div><textarea rows="2" data-strong="' + i + '" placeholder="Optional. Only answer with what\'s true; skip if you don\'t know.">' + h(S.strong[i] || "") + "</textarea></div>").join("");
   const warn = checkGap(S.resume, g, S.bank, S.verified);
   $("gapOut").innerHTML = (g.role || g.company ? "<p><b>" + h([g.role, g.company].filter(Boolean).join(" at ")) + "</b></p>" : "") +
     '<h3><span class="dot" style="background:var(--led)"></span>Matched</h3>' + list(g.matched, m => "<li><b>" + h(m.item) + "</b>: " + h(m.where) + "</li>") +
+    ((S.gapMoved || []).length ? '<p class="dim small">Claude listed ' + h(S.gapMoved.map(m => m.item).join(", ")) + " as missing, but " + (S.gapMoved.length > 1 ? "they're" : "it's") + " in your record, so the tool moved " + (S.gapMoved.length > 1 ? "them" : "it") + " to matched.</p>" : "") +
     findingsHTML(warn, "Double-check these matches") +
     '<h3><span class="dot" style="background:var(--amber)"></span>Possibly true: confirm each</h3>' + (qs || '<p class="dim small">None.</p>') +
     '<h3><span class="dot" style="background:var(--signal)"></span>Missing: won\'t be added</h3>' + list(g.not_true, m => "<li><b>" + h(m.item) + "</b>. How to build it: " + h(m.how_to_build) + "</li>") +
@@ -512,7 +524,7 @@ function renderGap() {
 }
 function checkAnswers() {
   const qs = (S.gap && S.gap.possibly_true) || [];
-  const left = qs.filter(q => { const a = S.answers[q.item]; return !a || a.yes == null || (a.yes && !String(a.ev || "").trim()); }).length;
+  const left = qs.filter(q => { const a = S.answers[q.item]; return !a || a.yes == null; }).length;
   $("tailor").disabled = left > 0; $("tailorNote").textContent = left ? left + " question" + (left > 1 ? "s" : "") + " left" : "";
 }
 $("gapOut").addEventListener("click", e => { const b = e.target.closest("[data-yn]"); if (!b) return; const q = S.gap.possibly_true[+b.dataset.yn]; const a = S.answers[q.item] || {}; a.yes = b.dataset.v === "1"; S.answers[q.item] = a; save(false); renderGap(); });
@@ -528,14 +540,16 @@ $("getGap").addEventListener("click", async () => {
   $("getGap").disabled = false;
   if (g === null) return;
   if (!g || !Array.isArray(g.matched)) { $("s3").className = "status err"; $("s3").textContent = ERR.invalid_json; return; }
-  S.gap = g; S.answers = {}; S.strong = {}; S.result = null; save(false); $("s3").textContent = "Here's the gap report. Answer the questions, then tailor."; renderGap();
+  // Double-check Claude: anything it called missing that is in the record counts as matched.
+  const rc = reconcileGap(S.resume, g, S.bank, S.verified, S.facts);
+  S.gap = rc.gap; S.gapMoved = rc.moved; S.answers = {}; S.strong = {}; S.result = null; save(false); $("s3").textContent = "Here's the gap report. Answer the questions, then tailor."; renderGap();
 });
 $("tailor").addEventListener("click", async () => {
   const g = S.gap, qs = g.possibly_true || [];
-  const yes = qs.filter(q => S.answers[q.item] && S.answers[q.item].yes).map(q => ({ item: q.item, where: S.answers[q.item].ev.trim() }));
+  const yes = qs.filter(q => S.answers[q.item] && S.answers[q.item].yes).map(q => ({ item: q.item, where: String(S.answers[q.item].ev || "").trim() }));
   const no = [...qs.filter(q => S.answers[q.item] && S.answers[q.item].yes === false).map(q => q.item), ...(g.not_true || []).map(x => x.item)];
   // Confirmed skills and stronger details join the record for every future resume.
-  for (const y of yes) { if (!S.checks[y.item]) S.checks[y.item] = { on: true, ev: y.where }; }
+  for (const y of yes) { const c = S.checks[y.item]; if (!c || !c.on) S.checks[y.item] = { on: true, ev: y.where || (c && c.ev) || "" }; }
   (g.strengthen || []).forEach((q, i) => { const a = String(S.strong[i] || "").trim(); if (a && !S.facts.some(f => f.about === q.entry && f.fact === a)) S.facts.push({ about: q.entry, fact: a }); });
   syncVerified(); save(true);
   $("tailor").disabled = true;
@@ -552,7 +566,9 @@ function finish(t, yes, prevCut) {
   const corpus = S.text + J(S.resume) + J(S.verified) + J(yes) + J(S.bank) + J(S.facts);
   const { resume, warnings } = enforce(S.resume, t.resume, allowed, corpus, S.bank);
   const findings = checkTailored(S.resume, resume, { verified: S.verified, yes, posting: S.job, sourceText: S.text, bank: S.bank, facts: S.facts });
-  S.result = { resume, changes: Array.isArray(t.changes) ? t.changes : ((S.result && S.result.changes) || []), cut: [...prevCut, ...(Array.isArray(t.cut) ? t.cut : [])], warnings, findings, yes, pages: null };
+  const prev = S.result || {};
+  const sugg = Array.isArray(t.suggestions) ? t.suggestions.filter(x => x && x.item).slice(0, 8).map(x => ({ item: String(x.item), why: String(x.why || ""), how: String(x.how || "") })) : (prev.suggestions || []);
+  S.result = { resume, changes: Array.isArray(t.changes) ? t.changes : (prev.changes || []), cut: [...prevCut, ...(Array.isArray(t.cut) ? t.cut : [])], warnings, findings, yes, pages: null, suggestions: sugg, added: t.keepAdded ? (prev.added || []) : [] };
   save(false); $("s3").textContent = ""; go(4);
 }
 
@@ -581,7 +597,7 @@ function renderResult() {
   const errs = findings.filter(f => f.level === "error").length;
   $("resOut").innerHTML =
     "<div class='row' style='margin-top:0'><button class='btn btn-solid' id='dlPdf' type='button' disabled>Download PDF</button><button class='btn' id='dlTex' type='button'>Download .tex</button><button class='btn' id='dlZip' type='button'>Overleaf .zip</button><button class='btn' id='copyTex' type='button'>Copy .tex</button><span class='dim small' id='copyMsg'></span></div>" +
-    "<div class='row'><button class='btn' id='editRes' type='button' aria-expanded='false' aria-controls='resEditor'>Edit by hand</button><button class='btn btn-solid' id='applyEdits' type='button' hidden>Update PDF and checks</button></div><div class='editor' id='resEditor' hidden></div>" +
+    "<div class='row'><button class='btn' id='cmpBtn' type='button' aria-haspopup='dialog'>Compare with original</button><button class='btn' id='editRes' type='button' aria-expanded='false' aria-controls='resEditor'>Edit by hand</button><button class='btn btn-solid' id='applyEdits' type='button' hidden>Update PDF and checks</button></div><div class='editor' id='resEditor' hidden></div>" +
     '<div class="warn" id="trimBox" hidden>This runs past one page. <div class="row" style="margin-top:10px"><button class="btn" id="trimBtn" type="button">Trim to one page</button></div></div>' +
     (findings.length ? '<div class="warn"><b>' + (errs ? errs + " thing" + (errs > 1 ? "s" : "") + " may not be true. Check before you send." : "A few things to check before you send.") + '</b><div class="row" style="margin-top:10px"><button class="btn" id="showFlags" type="button">Highlight them on the page</button><button class="btn" id="showPdf" type="button">Back to the PDF</button></div></div>' : "") +
     findingsHTML(findings, "Checks") +
@@ -589,6 +605,7 @@ function renderResult() {
     "<h3>Gap report</h3><p class='small'><b>Matched:</b> " + h((g.matched || []).map(m => m.item).join(", ") || "none") + "<br><b>Confirmed by you:</b> " + h(R.yes.map(y => y.item).join(", ") || "none") + "<br><b>Missing, not added:</b> " + h(missing.join(", ") || "none") + "</p>" +
     "<h3>What changed and why</h3>" + list(R.changes, c => "<li><b>" + h(c.change) + "</b> " + h(c.why) + "</li>") +
     (R.cut.length ? "<h3>Cut to fit one page</h3>" + list(R.cut, c => "<li>" + h(c) + "</li>") : "") +
+    suggestionsHTML(R) +
     "<details><summary>See the LaTeX</summary><pre class='tex' id='texOut'></pre></details>" +
     '<p class="small dim" style="margin-top:16px">To edit it yourself: on <a href="https://www.overleaf.com/project" target="_blank" rel="noopener">overleaf.com</a>, choose New Project, then Upload Project, and pick the .zip.</p>';
   const tex = () => buildTex(tidy(R.resume));
@@ -612,11 +629,79 @@ function renderResult() {
     $("trimBtn").disabled = false;
     if (t === null) return;
     if (!t || !okResume(t.resume)) { $("s4").className = "status err"; $("s4").textContent = ERR.invalid_json; return; }
-    $("s4").textContent = ""; finish({ resume: t.resume, cut: t.cut, changes: R.changes }, R.yes, R.cut);
+    $("s4").textContent = ""; finish({ resume: t.resume, cut: t.cut, changes: R.changes, keepAdded: true }, R.yes, R.cut);
   };
+  $("cmpBtn").onclick = () => openCompare(R);
+  wireSuggestions(R);
   showSheet(R.resume, "Tailored resume");
   makePdf(R);
 }
+
+// ----- "Could make this stronger": ideas only. Nothing here reaches the resume unless the person says it's true. -----
+function suggestionsHTML(R) {
+  const sg = R.suggestions || [];
+  if (!sg.length) return "";
+  const added = R.added || [];
+  return '<h3>Could make this application stronger</h3><p class="dim small">Ideas from your record and the posting. None of these are on your resume. If one is true for you, say so and it gets worked in.</p><div class="sugg">' +
+    sg.map((x, i) => {
+      const a = added.find(y => y.item === x.item);
+      return '<div class="sg' + (a ? " on" : "") + '"><b>' + h(x.item) + "</b>" + (x.why ? '<div class="small">' + h(x.why) + "</div>" : "") + (x.how ? '<div class="small dim">How to add it: ' + h(x.how) + "</div>" : "") +
+        (a ? '<div class="small sg-yes">You said: ' + h(a.detail || "yes, this is true") + ' <button class="linkish" type="button" data-sg-undo="' + i + '">Undo</button></div>'
+           : '<div class="row"><button class="btn" type="button" data-sg-open="' + i + '">This is true for me</button></div><div class="sg-form" data-sg-form="' + i + '" hidden><label class="f" for="sgIn' + i + '">What\'s true? (optional, but specifics make a stronger line)</label><textarea id="sgIn' + i + '" rows="2" placeholder="e.g. used it to deploy the backend of my project"></textarea><div class="row"><button class="btn btn-solid" type="button" data-sg-add="' + i + '">Add to my record</button></div></div>') + "</div>";
+    }).join("") + "</div>" +
+    (added.length ? '<div class="row"><button class="btn btn-solid" id="reviseBtn" type="button">Update my resume with ' + added.length + " addition" + (added.length > 1 ? "s" : "") + "</button></div>" : "");
+}
+function wireSuggestions(R) {
+  const box = document.querySelector("#resOut .sugg"); if (!box) return;
+  box.onclick = e => {
+    const o = e.target.closest("[data-sg-open]"), ad = e.target.closest("[data-sg-add]"), un = e.target.closest("[data-sg-undo]");
+    if (o) { const f = box.querySelector('[data-sg-form="' + o.dataset.sgOpen + '"]'); f.hidden = false; o.hidden = true; f.querySelector("textarea").focus(); }
+    if (ad) {
+      const i = +ad.dataset.sgAdd, x = R.suggestions[i], detail = $("sgIn" + i).value.trim();
+      R.added = [...(R.added || []).filter(y => y.item !== x.item), { item: x.item, detail }];
+      // It's now part of the person's record for every future resume.
+      { const c = S.checks[x.item]; if (!c || !c.on) S.checks[x.item] = { on: true, ev: detail }; }
+      if (detail && !S.facts.some(f => f.about === x.item && f.fact === detail)) S.facts.push({ about: x.item, fact: detail });
+      syncVerified(); save(true); renderResult();
+    }
+    if (un) {
+      const x = R.suggestions[+un.dataset.sgUndo];
+      R.added = (R.added || []).filter(y => y.item !== x.item);
+      if (S.checks[x.item]) delete S.checks[x.item];
+      S.facts = S.facts.filter(f => f.about !== x.item);
+      syncVerified(); save(true); renderResult();
+    }
+  };
+  if ($("reviseBtn")) $("reviseBtn").onclick = async () => {
+    $("reviseBtn").disabled = true;
+    const additions = R.added.map(a => ({ item: a.item, detail: a.detail }));
+    const t = await callClaude("revise", { resume: R.resume, additions, job: S.job }, { stopBtn: $("stop4"), statusEl: $("s4"), label: "Working in your additions...", onText: livePreview(p => p.resume, "Claude is updating") });
+    if (t === null) { $("reviseBtn").disabled = false; return; }
+    if (!t || !okResume(t.resume)) { $("s4").className = "status err"; $("s4").textContent = ERR.invalid_json; $("reviseBtn").disabled = false; return; }
+    const yes = [...R.yes, ...additions.map(a => ({ item: a.item, where: a.detail }))];
+    const changes = [...(R.changes || []), ...(Array.isArray(t.changes) ? t.changes : [])];
+    const done = new Set(additions.map(a => a.item));
+    S.result.suggestions = (R.suggestions || []).filter(x => !done.has(x.item));
+    $("s4").textContent = "";
+    finish({ resume: t.resume, cut: t.cut, changes }, yes, R.cut);
+  };
+}
+
+// ----- Compare: original and tailored side by side -----
+function openCompare(R) {
+  const c = compareResumes(S.resume, R.resume, { bank: S.bank }), n = c.counts;
+  $("cmpLeft").innerHTML = c.left; $("cmpRight").innerHTML = c.right;
+  const parts = [[n.reworded, "reworded"], [n.newBullets, "new bullet"], [n.cutBullets, "bullet cut", "bullets cut"], [n.addedEntries, "entry added", "entries added"], [n.leftOut, "entry left out", "entries left out"], [n.moved, "entry moved", "entries moved"], [n.skillsAdded, "skill added", "skills added"], [n.skillsRemoved, "skill dropped", "skills dropped"]]
+    .filter(p => p[0]).map(([k, one, many]) => k + " " + (k === 1 ? one : (many || one + "s")));
+  $("cmpSum").textContent = parts.length ? parts.join(", ") + "." : "No changes.";
+  $("cmpWhy").innerHTML = (R.changes || []).length ? "<summary>Claude's notes on the changes (" + R.changes.length + ")</summary><ul>" + R.changes.map(x => "<li><b>" + h(x.change) + "</b> " + h(x.why) + "</li>").join("") + "</ul>" : "";
+  $("cmpWhy").hidden = !(R.changes || []).length;
+  $("cmp").dataset.show = "right";
+  for (const b of document.querySelectorAll("#cmp [data-side]")) b.setAttribute("aria-pressed", String(b.dataset.side === "right"));
+  $("cmp").showModal();
+}
+$("cmpClose").addEventListener("click", () => $("cmp").close());
+for (const b of document.querySelectorAll("#cmp [data-side]")) b.addEventListener("click", () => { $("cmp").dataset.show = b.dataset.side; for (const x of document.querySelectorAll("#cmp [data-side]")) x.setAttribute("aria-pressed", String(x === b)); });
 
 /* ================= step 5: website ================= */
 // S.site = { copy, theme, palette, show, focus, why }. Published sites are rebuilt by the server
@@ -724,13 +809,13 @@ new MutationObserver(muts => {
   if (el && el.textContent) setMsg(el.textContent, el.classList.contains("err"));
 }).observe($("work"), { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ["class"] });
 document.addEventListener("keydown", e => {
-  if (e.metaKey || e.ctrlKey || e.altKey || $("acct").open || /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) return;
+  if (e.metaKey || e.ctrlKey || e.altKey || $("acct").open || $("cmp").open || /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName) || e.target.isContentEditable) return;
   if (/^[1-5]$/.test(e.key) && canGo(+e.key)) { go(+e.key); $("p" + e.key).querySelector("h2").scrollIntoView({ block: "nearest" }); }
 });
 
 /* ================= start ================= */
 $("paste").value = S.text || ""; $("major").value = S.major || ""; $("fixBox").hidden = !S.resume;
-go(canGo(S.step) ? S.step : 1);
+{ const m = location.hash.match(/^#step-([1-5])$/), want = m ? +m[1] : S.step; go(canGo(want) ? want : canGo(S.step) ? S.step : 1, { replace: true }); }
 renderAccount();
 (async () => {
   if (/YOUR-SUBDOMAIN/.test(API_BASE)) { setMsg(ERR.not_configured, true); return; }

@@ -1,0 +1,154 @@
+"""Navigation and button checks: every control is labelled and does what it says, on desktop and phone.
+Runs against the same local setup as e2e.py (bash tests/e2e/run.sh runs both)."""
+import os, json, sys, time, urllib.request
+from playwright.sync_api import sync_playwright
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+TEXT = open(os.path.join(HERE, "..", "sample.txt")).read()
+PDFJS = os.environ.get("PDFJS_DIR")
+SITE, API = "http://localhost:8000/", "http://127.0.0.1:8787"
+results, errors = [], []
+
+def ok(name, cond, detail=""):
+    results.append((name, bool(cond), detail))
+    print(("PASS " if cond else "FAIL ") + name + (" | " + str(detail) if detail and not cond else ""))
+
+def wait_js(pg, expr, timeout=20000):
+    end = time.time() + timeout / 1000
+    while time.time() < end:
+        try:
+            if pg.evaluate(expr): return True
+        except Exception: pass
+        time.sleep(0.15)
+    raise TimeoutError("timed out: " + expr)
+
+def page_for(browser, w, h, mobile=False):
+    ctx = browser.new_context(viewport={"width": w, "height": h}, accept_downloads=True, has_touch=mobile, is_mobile=mobile)
+    pg = ctx.new_page()
+    pg.on("pageerror", lambda e: errors.append(str(e)))
+    pg.on("console", lambda m: errors.append(m.text) if m.type == "error" and "favicon" not in m.text and "Failed to load resource" not in m.text else None)
+    if PDFJS: pg.route("**/cdnjs.cloudflare.com/ajax/libs/pdf.js/**", lambda r: r.fulfill(path=os.path.join(PDFJS, r.request.url.split("/")[-1]), content_type="application/javascript"))
+    pg.add_init_script(f"window.RT_API_BASE='{API}'")
+    return ctx, pg
+
+def sign_in(pg):
+    pg.click("#acctBtn"); pg.click("#acctBody a.btn")
+    pg.wait_for_url(SITE + "**", timeout=15000)
+    wait_js(pg, "document.getElementById('acctBtn').textContent !== 'Sign in'")
+
+# Every visible button, link and form field must have a name a screen reader can read.
+UNNAMED = """() => [...document.querySelectorAll('button, a[href], input:not([type=hidden]), textarea, select, [role=tab]')]
+  .filter(el => el.offsetParent !== null || el.getClientRects().length)
+  .filter(el => {
+    const lab = (el.getAttribute('aria-label') || el.textContent || el.getAttribute('title') || el.getAttribute('placeholder') || '').trim();
+    const forLab = el.id && document.querySelector('label[for="' + el.id + '"]');
+    const wrapped = el.closest('label');
+    return !(lab || forLab || wrapped);
+  }).map(el => el.outerHTML.slice(0, 120))"""
+NO_SIDEWAYS = "() => document.documentElement.scrollWidth <= window.innerWidth + 1"
+SMALL_TARGETS = """() => [...document.querySelectorAll('.btn, .rail button, .sb-btn')]
+  .filter(el => el.offsetParent !== null).filter(el => el.getBoundingClientRect().height < 40).map(el => el.textContent.trim())"""
+
+urllib.request.urlopen("http://127.0.0.1:9300/reset").read()
+with sync_playwright() as p:
+    b = p.chromium.launch()
+    ctx, pg = page_for(b, 1366, 900)
+    pg.goto(SITE); pg.evaluate("localStorage.clear()"); pg.goto(SITE); pg.wait_for_timeout(500)
+
+    # A fresh visitor can only use step 1.
+    dis = pg.evaluate("[...document.querySelectorAll('#steps button')].map(b => b.disabled)")
+    ok("only step 1 is open before a resume is read", dis == [False, True, True, True, True], dis)
+    pg.keyboard.press("3"); ok("shortcut to a locked step does nothing", pg.is_visible("#p1") and not pg.is_visible("#p3"))
+    ok("every control has a readable name (step 1)", not pg.evaluate(UNNAMED), pg.evaluate(UNNAMED))
+    ok("skip link points at the tool", pg.get_attribute(".skip", "href") == "#work" and pg.locator("#work").count() == 1)
+    for href in ["privacy.html", "terms.html"]:
+        st = urllib.request.urlopen(SITE + href).status
+        ok(href + " opens", st == 200 and pg.locator('a[href="' + href + '"]').count() > 0)
+
+    # Theme toggle switches and is remembered.
+    before = pg.get_attribute("html", "data-theme"); pg.click("#themeToggle")
+    after = pg.get_attribute("html", "data-theme"); pg.reload(); pg.wait_for_timeout(300)
+    ok("theme toggle switches and is remembered", before != after and pg.get_attribute("html", "data-theme") == after, (before, after))
+    pg.click("#themeToggle")
+
+    # Account dialog: opens, closes with Escape and with its button, focus comes back.
+    pg.click("#acctBtn"); ok("account dialog opens", pg.is_visible("#acct"))
+    pg.keyboard.press("Escape"); ok("account dialog closes with Escape", not pg.is_visible("#acct"))
+    pg.click("#acctBtn"); pg.click("#acctClose"); ok("account dialog closes with its button", not pg.is_visible("#acct"))
+    ok("focus returns to the account button", pg.evaluate("document.activeElement && document.activeElement.id") == "acctBtn")
+
+    # A Claude step asks you to sign in first, then works.
+    pg.click("#pasteBox summary"); pg.fill("#paste", TEXT); pg.fill("#major", "Mechanical Engineering")
+    pg.click("#read"); ok("reading while signed out opens sign-in", pg.is_visible("#acct")); pg.keyboard.press("Escape")
+    sign_in(pg)
+    pg.click("#read"); pg.wait_for_selector("#to2:visible", timeout=20000)
+    ok("reading the resume opens step 2", not pg.is_disabled('[data-go="2"]'))
+
+    # Next buttons, the rail, keyboard shortcuts and the browser's Back and Forward all agree.
+    pg.click("#to2"); ok("'Looks right, next' goes to step 2", pg.is_visible("#p2") and pg.url.endswith("#step-2"))
+    ok("the new step's heading gets focus", pg.evaluate("document.activeElement && document.activeElement.id") == "h2")
+    pg.go_back(); pg.wait_for_timeout(200); ok("browser Back returns to step 1", pg.is_visible("#p1") and pg.url.endswith("#step-1"))
+    pg.go_forward(); pg.wait_for_timeout(200); ok("browser Forward goes to step 2 again", pg.is_visible("#p2"))
+    pg.click('[data-go="1"]'); ok("rail button goes to step 1", pg.is_visible("#p1"))
+    pg.keyboard.press("2"); ok("key 2 goes to step 2", pg.is_visible("#p2"))
+    pg.click("#newSkill"); pg.keyboard.press("1"); ok("typing a 1 in a field doesn't switch steps", pg.is_visible("#p2") and pg.input_value("#newSkill") == "1")
+    pg.fill("#newSkill", "")
+    ok("skills on your resume don't ask where", pg.locator('[data-ev="Python"]').count() == 0)
+    ok("every control has a readable name (step 2)", not pg.evaluate(UNNAMED), pg.evaluate(UNNAMED))
+    pg.reload(); pg.wait_for_timeout(500); ok("reload keeps you on the same step", pg.is_visible("#p2"))
+
+    # Step 3 to 4 and the result's buttons.
+    pg.click("#to3"); ok("'Save my record, next' goes to step 3", pg.is_visible("#p3"))
+    pg.click("#getGap"); ok("an empty posting is caught", "Paste the job description" in pg.inner_text("#s3"))
+    pg.fill("#job", "Manufacturing Engineering Intern at Acme. Python required. Tableau preferred. Excel. Lean manufacturing. " * 2)
+    pg.click("#getGap"); pg.wait_for_selector('[data-yn="0"]', timeout=20000)
+    ok("tailor waits for the questions", pg.is_disabled("#tailor") and "1 question left" in pg.inner_text("#tailorNote"), pg.inner_text("#tailorNote"))
+    pg.click('[data-yn="0"][data-v="0"]'); ok("answering the question unlocks tailoring", pg.is_enabled("#tailor"))
+    ok("every control has a readable name (step 3)", not pg.evaluate(UNNAMED), pg.evaluate(UNNAMED))
+    pg.click("#tailor"); pg.wait_for_selector("#dlTex", timeout=20000)
+    ok("tailoring opens step 4", pg.is_visible("#p4") and pg.url.endswith("#step-4"))
+    ok("every control has a readable name (step 4)", not pg.evaluate(UNNAMED), pg.evaluate(UNNAMED))
+    with pg.expect_download() as d: pg.click("#dlTex")
+    ok("Download .tex gives a .tex file", d.value.suggested_filename.endswith(".tex") and "\\begin{document}" in open(d.value.path()).read())
+    pg.click("#copyTex"); pg.wait_for_timeout(200); ok("Copy .tex reports what happened", pg.inner_text("#copyMsg") in ("Copied.", "Couldn't copy. Use Download .tex."))
+    pg.click("#editRes"); ok("Edit by hand opens the editor", pg.is_visible("#resEditor") and pg.get_attribute("#editRes", "aria-expanded") == "true")
+    pg.click("#editRes"); ok("Edit by hand closes it again", not pg.is_visible("#resEditor"))
+    pg.click("#cmpBtn"); ok("Compare opens", pg.is_visible("#cmp"))
+    pg.keyboard.press("2"); ok("shortcuts are off while Compare is open", pg.is_visible("#p4"))
+    pg.click("#cmpClose"); ok("Compare closes with its button", not pg.is_visible("#cmp"))
+    pg.click('[data-go="5"]'); ok("step 5 opens from the rail", pg.is_visible("#p5"))
+    pg.go_back(); pg.wait_for_timeout(200); ok("Back from step 5 returns to the result", pg.is_visible("#p4"))
+
+    # Clearing asks twice and then really clears.
+    pg.click("#clearAll"); ok("clear asks for a second press", "Press again" in pg.inner_text("#clearAll") and pg.is_visible("#p4"))
+    pg.click("#clearAll"); pg.wait_for_timeout(200)
+    ok("second press clears and returns to step 1", pg.is_visible("#p1") and pg.evaluate("JSON.parse(localStorage.getItem('resumeTailor.v1') || '{}').resume == null"))
+    ctx.close()
+
+    # Phone: nothing scrolls sideways, buttons are big enough to tap, compare has tabs.
+    ctx, ph = page_for(b, 390, 844, mobile=True)
+    ph.goto(SITE); ph.evaluate("localStorage.clear()"); ph.goto(SITE); ph.wait_for_timeout(400)
+    ok("phone: no sideways scrolling on step 1", ph.evaluate(NO_SIDEWAYS))
+    ok("phone: buttons are at least 40px tall", not ph.evaluate(SMALL_TARGETS), ph.evaluate(SMALL_TARGETS))
+    sign_in(ph)
+    ph.click("#pasteBox summary"); ph.fill("#paste", TEXT); ph.click("#read"); ph.wait_for_selector("#to2:visible", timeout=20000)
+    for n in [2, 3]:
+        ph.click('[data-go="%d"]' % n) if ph.is_enabled('[data-go="%d"]' % n) else None
+        ph.wait_for_timeout(200); ok("phone: no sideways scrolling on step %d" % n, ph.evaluate(NO_SIDEWAYS))
+    ph.click('[data-go="2"]'); ph.click("#to3")
+    ph.fill("#job", "Manufacturing Engineering Intern at Acme. Python required. Tableau preferred. Excel. Lean manufacturing. " * 2)
+    ph.click("#getGap"); ph.wait_for_selector('[data-yn="0"]', timeout=20000); ph.click('[data-yn="0"][data-v="1"]'); ph.click("#tailor"); ph.wait_for_selector("#dlTex", timeout=20000)
+    ok("phone: no sideways scrolling on the result", ph.evaluate(NO_SIDEWAYS))
+    ph.click("#cmpBtn")
+    ok("phone: compare shows one version at a time", ph.is_visible("#cmpRight") and not ph.is_visible("#cmpLeft"))
+    ph.click('#cmp [data-side="left"]'); ok("phone: compare tabs switch versions", ph.is_visible("#cmpLeft") and not ph.is_visible("#cmpRight"))
+    ok("phone: compare fits the screen", ph.evaluate(NO_SIDEWAYS))
+    ph.screenshot(path=os.path.join(HERE, "shot_phone_compare.png"))
+    ph.click("#cmpClose")
+    ctx.close()
+    b.close()
+
+ok("no script errors", not errors, errors[:3])
+fails = [r for r in results if not r[1]]
+print(f"\n{len(results) - len(fails)}/{len(results)} passed")
+sys.exit(1 if fails else 0)

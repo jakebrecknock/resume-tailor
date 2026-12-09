@@ -7,7 +7,9 @@ import os from "node:os"; import path from "node:path";
 import { buildTex, esc, estLines, BUDGET } from "../docs/latex.js";
 import { enforce } from "../docs/rules.js";
 import { parsePartial, parseFinal } from "../docs/partial-json.js";
-import { checkExtraction, checkTailored, checkGap, flaggedTerms } from "../docs/checks.js";
+import { checkExtraction, checkTailored, checkGap, flaggedTerms, reconcileGap } from "../docs/checks.js";
+import { compareResumes } from "../docs/compare.js";
+import { TASKS, SYSTEM } from "../worker/src/prompts.js";
 
 const here = path.dirname(new URL(import.meta.url).pathname);
 const R = JSON.parse(fs.readFileSync(path.join(here, "sample.json"), "utf8"));
@@ -132,4 +134,51 @@ test("every website theme and palette builds, escapes user text, and has no outs
 test("tool page CSP allows exactly the theme scripts", () => {
   const page = fs.readFileSync(path.join(here, "..", "docs", "index.html"), "utf8");
   for (const hsh of hashes) assert.ok(page.includes(hsh), "missing " + hsh + " (run node tests/csp-hashes.mjs --write)");
+});
+
+test("gap: items Claude calls missing but that are in the record move to matched", () => {
+  const gap = { matched: [], possibly_true: [{ item: "Excel" }, { item: "Strong communication skills" }, { item: "Python or Java" }], not_true: [{ item: "Python programming" }, { item: "Tableau" }, { item: "SolidWorks (CSWA certification)" }, { item: "Python, Kubernetes" }, { item: "3D printing" }] };
+  const { gap: g, moved } = reconcileGap(R, gap, [], [{ skill: "Teamwork", where: "" }]);
+  assert.deepEqual(moved.map(m => m.item).sort(), ["3D printing", "Excel", "Python or Java", "Python programming"].sort());
+  assert.equal(moved.find(m => m.item === "Excel").where, "Skills (Tools)");
+  assert.deepEqual(g.not_true.map(x => x.item), ["Tableau", "SolidWorks (CSWA certification)", "Python, Kubernetes"]);
+  assert.deepEqual(g.possibly_true.map(x => x.item), ["Strong communication skills"]);
+  // A substring is not a match: "Lean" isn't in "clean".
+  const r2 = clone(R); r2.sections[1].entries[0].bullets = ["Wrote a script to clean logs"];
+  assert.equal(reconcileGap(r2, { matched: [], possibly_true: [], not_true: [{ item: "Lean" }] }).moved.length, 0);
+});
+
+test("compare marks reworded, new, cut, added, moved and skill changes", () => {
+  const t = clone(R);
+  const ex = t.sections[1]; ex.entries.reverse();
+  const e = ex.entries[ex.entries.length - 1];
+  e.bullets[0] = e.bullets[0].replace(/^\w+/, "Automated") + ", saving review time";
+  e.bullets.splice(1, 1); e.bullets.push("A completely different new line");
+  t.sections[3].rows[0].items.push("Git"); t.sections[3].rows[0].items = t.sections[3].rows[0].items.filter(x => x !== "MATLAB");
+  t.sections[2].entries.unshift({ heading: "Wind Tunnel Rig", subheading: "Builder", date: "Fall 2025", tools: "Arduino", bullets: ["Built a wind tunnel"] });
+  const c = compareResumes(R, t, { bank: [{ heading: "Wind Tunnel Rig", subheading: "Builder" }] });
+  assert.deepEqual(c.counts, { reworded: 1, newBullets: 1, cutBullets: 1, addedEntries: 1, leftOut: 0, moved: 2, skillsAdded: 1, skillsRemoved: 1 });
+  assert.match(c.right, /<ins>Automated<\/ins>/);
+  assert.match(c.right, /Added from your record/);
+  assert.match(c.left, /<del>MATLAB<\/del>/);
+  const same = compareResumes(R, clone(R));
+  assert.ok(Object.values(same.counts).every(v => v === 0));
+  assert.ok(!/<script/i.test(compareResumes({ ...R, name: "<script>x</script>" }, R).left));
+});
+
+// The original resume-tailor skill is the rulebook. These guard its rules in the prompts.
+test("prompts keep the original skill's rules", () => {
+  const d = { resume: R, bank: [], verified: [{ skill: "Python", where: "" }], facts: [], job: "Posting text", yes: [], no: ["Kubernetes"], gap: {}, budget: 58, now: 50, text: "x", note: "x", major: "EE", additions: [], over: 3 };
+  const tailor = TASKS.tailor.build(d), gap = TASKS.gap.build(d), extract = TASKS.extract.build(d), skills = TASKS.skills.build(d);
+  assert.match(SYSTEM, /trace to the person's own record/);
+  for (const rule of [/Never invent experience, tools, numbers, titles, dates, employers/, /Don't upgrade/, /Use a number only if it appears in the record/, /Keep the resume's section titles and section order/, /most relevant to this job first/, /strong action verb, what they did, the tool or method, and the result/, /Mirror the posting's wording only where it truthfully describes/, /Skills section: lead with what the posting asks for/, /No filler/, /One page/, /List every cut/, /never put these on the resume/])
+    assert.match(tailor, rule);
+  for (const rule of [/required qualifications, preferred qualifications, tools/, /"matched"/, /"possibly_true"/, /"not_true"/, /honest, specific way to build it/, /Never suggest wording that implies they already have it/])
+    assert.match(gap, rule);
+  assert.match(extract, /Copy every fact exactly as written/);
+  assert.match(extract, /Do not fix, improve, reword/);
+  for (const g of ["Software", "Analysis methods", "Technical / hands-on", "Soft skills"]) assert.ok(skills.includes(g));
+  // Big data goes first and the instructions last, and nothing from the page can become instructions.
+  assert.ok(tailor.indexOf("<job_posting>") < tailor.indexOf("Hard rules"));
+  for (const [name, t] of Object.entries(TASKS)) { assert.ok(t.maxTokens >= 6000, name); assert.ok(["low", "medium", "high"].includes(t.effort), name); }
 });

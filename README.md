@@ -103,16 +103,14 @@ npx wrangler d1 execute resume-tailor --remote --command "UPDATE users SET site_
 
 ## Tests
 ```sh
-node --test tests/unit.test.mjs                  # LaTeX, parser, rules, checks (needs pdflatex for one test)
-# End to end (Playwright + Chromium):
-cp tests/e2e/dev.vars.example worker/.dev.vars
-(cd worker && npx wrangler d1 migrations apply resume-tailor --local)
-node tests/e2e/mocks.mjs &                       # fake Claude, TeXLive.net and Google sign-in
-(cd docs && python3 -m http.server 8000) &
-(cd worker && npx wrangler dev --port 8787) &
-python3 tests/e2e/e2e.py
+node --test tests/unit.test.mjs     # LaTeX, parser, rules, checks, gap double-check, compare, prompt rules (needs pdflatex for one test)
+bash tests/e2e/run.sh               # end to end, from a clean local database (Playwright + Chromium)
 ```
-The end-to-end test signs in, reads a resume, builds a record, runs a gap report, tailors, trims, checks usage limits, builds a website in all five themes and tries their interactions, publishes it, checks the live site updates with the record and freezes after a lapse, exports data, signs in on a second device, turns off remembering, deletes the account, edits resumes by hand, and uses the admin page (50 checks). It uses a made-up sample resume, not real data.
+`run.sh` starts fake Claude, TeXLive.net, Google sign-in and Resend (`tests/e2e/mocks.mjs`), the page and the Worker, then runs:
+- `e2e.py` (75 checks): signs in by Google and by email code; reads a resume; builds a record (skills with or without where); runs a gap report and moves anything Claude wrongly called missing; tailors; compares original and tailored side by side; confirms a suggestion and works it in; trims; checks usage limits; builds a website in all five themes and tries their interactions; publishes it and checks it updates with the record and freezes after a lapse; exports data; signs in on a second device; deletes the account; and uses the admin page.
+- `nav.py` (50 checks): every control has a readable name; locked steps stay locked; Next buttons, the step rail, number keys and the browser's Back and Forward agree; shortcuts don't fire while typing or in dialogs; dialogs close with Escape and return focus; downloads and copy work; clearing asks twice; on a phone nothing scrolls sideways, buttons are big enough to tap and Compare switches between versions.
+
+`tests/unit.test.mjs` also checks that Claude's instructions still carry every rule from the original resume-tailor skill (never invent, gap report lists, bullet formula, one page, list cuts). It uses a made-up sample resume, not real data.
 
 ## Before going public
 - The privacy policy and terms (`docs/privacy.html`, `docs/terms.html`) are a plain-language starting point, not legal advice. Have someone review them, and add a governing-law clause for your state if you start charging.

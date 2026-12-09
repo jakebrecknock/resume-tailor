@@ -14,8 +14,9 @@ const FIX = {
   "Convert this resume": R,
   "Here is a resume as JSON": { ...R, name: "Alex J. Rivera" },
   "List the tools": { groups: [{ name: "Software", skills: ["Python", "SolidWorks", "Tableau"] }, { name: "Soft skills", skills: ["Teamwork"] }] },
-  "You compare": { role: "Manufacturing Engineering Intern", company: "Acme", required: ["Python"], preferred: ["Tableau"], tools: ["Excel"], keywords: ["lean"], matched: [{ item: "Python", where: "Experience" }, { item: "Six Sigma", where: "Skills" }], possibly_true: [{ item: "Teamwork", question: "Where did you work on a team?" }], not_true: [{ item: "Tableau", how_to_build: "Make a dashboard from public data." }], strengthen: [{ entry: "Northfield Manufacturing, Engineering Intern", question: "How much downtime did the script help find?" }] },
-  "Write the strongest true": { resume: LONG, changes: [{ change: "Moved Northfield first.", why: "Most relevant." }], cut: [] },
+  "Write a gap report": { role: "Manufacturing Engineering Intern", company: "Acme", required: ["Python"], preferred: ["Tableau"], tools: ["Excel"], keywords: ["lean"], matched: [{ item: "Python", where: "Experience" }, { item: "Six Sigma", where: "Skills" }], possibly_true: [{ item: "Teamwork", question: "Where did you work on a team?" }, { item: "Excel", question: "Have you used Excel?" }], not_true: [{ item: "Tableau", how_to_build: "Make a dashboard from public data." }, { item: "Python programming", how_to_build: "Take a Python course." }], strengthen: [{ entry: "Northfield Manufacturing, Engineering Intern", question: "How much downtime did the script help find?" }] },
+  "Write the strongest true": { resume: LONG, changes: [{ change: "Moved Northfield first.", why: "Most relevant." }], cut: [], suggestions: [{ item: "Statistical process control", why: "The posting is about production quality.", how: "If your log script tracked control limits, add it to the Northfield bullet." }, { item: "Lean manufacturing coursework", why: "Lean is named twice.", how: "Add the course under Education if you took one." }] },
+  "Here is a tailored one-page resume": { resume: { ...R, sections: R.sections.map(s => s.kind === "skills" ? { ...s, rows: [{ ...s.rows[0], items: [...s.rows[0].items, "Statistical process control"] }, ...s.rows.slice(1)] } : s) }, changes: [{ change: "Added statistical process control to Skills.", why: "You confirmed it." }], cut: [] },
   "This resume runs": { resume: R, cut: ["Repeated bullets"] },
   "Write the text for a one-page personal website": { theme: "blueprint", palette: "white", why: "Your record is mostly engineering and hands-on builds.", headline: "Mechanical engineering student who builds and measures things", about: "I study mechanical engineering at Lakeside University. I like turning messy data into fixes.", highlights: [{ title: "Solar Cart", subtitle: "Team Lead", date: "Spring 2026", blurb: "Led a team of 4 to design a solar-powered cart." }], skills: [{ label: "Tools", items: ["Python", "SolidWorks"] }] }
 };
@@ -23,7 +24,7 @@ const log = m => fs.appendFileSync(path.join(here, "calls.log"), m + "\n");
 http.createServer((req, res) => {
   let b = ""; req.on("data", c => (b += c)); req.on("end", async () => {
     if (req.headers["x-api-key"] !== "test") { res.writeHead(401); return res.end("{}"); }
-    const body = JSON.parse(b), p = body.messages[0].content, key = Object.keys(FIX).find(k => p.startsWith(k));
+    const body = JSON.parse(b), p = body.messages[0].content, key = Object.keys(FIX).find(k => p.includes(k));
     log("CLAUDE " + (key || "UNKNOWN:" + p.slice(0, 40)) + " max_tokens=" + body.max_tokens + " effort=" + (body.output_config && body.output_config.effort));
     const text = JSON.stringify(FIX[key] || {});
     res.writeHead(200, { "Content-Type": "text/event-stream" });
@@ -57,6 +58,7 @@ http.createServer((req, res) => {
   let b = ""; req.on("data", c => (b += c)); req.on("end", () => {
     if (u.pathname === "/token") { const f = new URLSearchParams(b); log("OAUTH token verifier=" + !!f.get("code_verifier")); res.writeHead(200, { "Content-Type": "application/json" }); return res.end(JSON.stringify(f.get("code") === "good-code" ? { access_token: "tok" } : {})); }
     if (u.pathname === "/v1/userinfo") { res.writeHead(200, { "Content-Type": "application/json" }); return res.end(JSON.stringify(who)); }
+    if (u.pathname === "/reset") { who = { sub: "g-123", email: "alex.rivera@example.com", email_verified: true, name: "Alex Rivera" }; res.writeHead(200); return res.end("ok"); }
     if (u.pathname === "/as-admin") { who = { sub: "g-admin", email: "admin@example.com", email_verified: true, name: "Admin Person" }; res.writeHead(200); return res.end("ok"); }
     res.writeHead(404); res.end();
   });
