@@ -17,6 +17,13 @@ const msg = t => { $("sbMsg").textContent = t; };
 async function loadOverview() {
   const o = await api("/api/admin/overview");
   const tiles = [["People", o.users], ["New this week", o.newThisWeek], ["Active this month", o.activeThisMonth], ["Tailored resumes this month", o.runsThisMonth], ["Claude calls this month", o.claudeCallsThisMonth], ["Saved resumes", o.savedResumes]];
+  const usd = micro => "$" + ((micro || 0) / 1e6).toFixed(micro && micro < 1e5 ? 3 : 2);
+  const sp = o.spend || [], total = sp.reduce((t, r) => t + (r.cost || 0), 0), by = k => (sp.find(r => r.task === k) || {});
+  // A tailored resume is one gap report plus one tailoring: the average of each, since many gap reports are never tailored.
+  const avg = r => r.calls ? (r.cost || 0) / r.calls : 0, perResume = by("tailor").calls ? avg(by("gap")) + avg(by("tailor")) : 0;
+  tiles.push(["Claude spend this month", usd(total)], ["Per tailored resume (gap + tailor)", perResume ? usd(perResume) : "None yet"]);
+  $("spend").innerHTML = sp.length ? "<thead><tr><th>Step</th><th class='num'>Calls</th><th class='num'>Input tokens</th><th class='num'>Output tokens</th><th class='num'>Cost</th><th class='num'>Per call</th></tr></thead><tbody>" +
+    sp.map(r => "<tr><td>" + h(r.task) + "</td><td class='num'>" + h(r.calls) + "</td><td class='num'>" + h((r.input || 0).toLocaleString()) + "</td><td class='num'>" + h((r.output || 0).toLocaleString()) + "</td><td class='num'>" + h(usd(r.cost)) + "</td><td class='num'>" + h(usd(r.calls ? r.cost / r.calls : 0)) + "</td></tr>").join("") + "</tbody>" : "<tbody><tr><td>No Claude calls this month.</td></tr></tbody>";
   $("tiles").innerHTML = tiles.map(([k, v]) => '<div class="tile"><b>' + h(v) + "</b><span>" + h(k) + "</span></div>").join("");
   $("events").innerHTML = o.events.length ? "<thead><tr><th>Day</th><th>Kind</th><th>What</th><th class='num'>Count</th></tr></thead><tbody>" + o.events.map(e => "<tr" + (e.kind !== "use" ? " class='bad'" : "") + "><td>" + h(e.day) + "</td><td>" + h(e.kind) + "</td><td>" + h(e.code) + "</td><td class='num'>" + h(e.n) + "</td></tr>").join("") + "</tbody>" : "<tbody><tr><td>Nothing recorded yet.</td></tr></tbody>";
   $("overview").hidden = false;

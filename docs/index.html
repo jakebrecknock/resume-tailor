@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Resume Tailor: the strongest true resume for each job</title>
   <meta name="description" content="Build a record of what you've actually done, paste a job posting, and get an honest gap report plus the strongest true one-page resume for that job, as a PDF.">
-  <meta name="theme-color" content="#24392e">
+  <meta name="theme-color" content="#f5f4f6">
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="Resume Tailor">
   <meta property="og:title" content="Resume Tailor: the strongest true resume for each job">
@@ -19,9 +19,9 @@
   <meta name="twitter:title" content="Resume Tailor">
   <meta name="twitter:description" content="An honest gap report and the strongest true one-page resume for each job.">
   <meta name="twitter:image" content="https://jakebrecknock.com/resume-tailor/og.png">
-  <link rel="preload" href="fonts/atkinson-hyperlegible-next-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="fonts/hanken-grotesk-latin.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="fonts/cmu-serif-500-roman.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 32 32%27%3E%3Crect x=%274%27 y=%272%27 width=%2724%27 height=%2728%27 rx=%273%27 fill=%27%2324392e%27/%3E%3Cpath d=%27M9 2v28%27 stroke=%27%23e0b2ab%27 stroke-width=%271.5%27/%3E%3Cpath d=%27M13 11h10M13 16h10M13 22h7%27 stroke=%27%23eef2ea%27 stroke-width=%272%27 stroke-linecap=%27round%27/%3E%3C/svg%3E">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 32 32%27%3E%3Crect width=%2732%27 height=%2732%27 fill=%27%2316181a%27/%3E%3Ccircle cx=%2716%27 cy=%2716%27 r=%276.5%27 fill=%27none%27 stroke=%27%23f5f4f6%27 stroke-width=%272%27/%3E%3Cpath d=%27M16 5v22M5 16h22%27 stroke=%27%23f5f4f6%27 stroke-width=%272%27/%3E%3C/svg%3E">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://cdnjs.cloudflare.com https://challenges.cloudflare.com; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob:; connect-src 'self' https://*.workers.dev https://*.jakebrecknock.com http://127.0.0.1:8787 http://localhost:8787; frame-src 'self' blob: https://challenges.cloudflare.com; worker-src 'self' blob:; base-uri 'self'; form-action 'self'">
   <link rel="stylesheet" href="styles.css">
   <script src="theme.js"></script>
@@ -44,64 +44,71 @@
 
       <div class="work" id="work">
         <section class="panel" id="p0" aria-labelledby="h0" hidden>
-          <div class="sec-head"><h2 tabindex="-1" id="h0">Home</h2></div>
-
-          <section class="hbase" aria-labelledby="hBaseTitle">
-            <h3 id="hBaseTitle">Your base resume</h3>
-            <div id="hBase"></div>
+          <div class="home-head">
+            <div class="sec-head"><h2 tabindex="-1" id="h0">Home</h2></div>
             <div class="row" id="homeActions"></div>
-          </section>
-          <p class="hint" id="homeHint">Everything you've made and everything the tool knows about you. Anything you add here is used the next time Claude writes a resume, only where it fits the job.</p>
+          </div>
+          <p class="home-sum" id="homeSum"></p>
+          <p class="hint" id="homeHint" hidden></p>
 
-          <section class="hsec hres" aria-labelledby="hResTitle">
-            <h3 id="hResTitle">Resumes you've tailored</h3>
-            <div class="row" id="pastStatusRow" hidden><label for="pastStatus">Show</label><select id="pastStatus"></select><span class="dim small" id="pastCounts"></span></div>
-            <div class="row add" id="pastFilterRow" hidden><label class="sr" for="pastFilter">Find a resume by job or company</label><input type="search" id="pastFilter" placeholder="Find by job or company" autocomplete="off"></div>
+          <section class="hres" aria-labelledby="hResTitle">
+            <h3 class="sr" id="hResTitle">Your applications</h3>
+            <div class="hres-tools">
+              <div class="row" id="pastStatusRow" hidden><label for="pastStatus">Show</label><select id="pastStatus"></select><span class="dim small" id="pastCounts"></span></div>
+              <div class="row add" id="pastFilterRow" hidden><label class="sr" for="pastFilter">Find a resume by job or company</label><input type="search" id="pastFilter" placeholder="Find by job or company" autocomplete="off"></div>
+            </div>
             <div id="pastList"></div>
           </section>
 
-          <section class="hsec"><div class="ct-box" id="ctBox0"></div></section>
-
-          <section class="hsec" aria-labelledby="hSkTitle">
-            <h3 id="hSkTitle">Your skills</h3>
-            <div id="hSkills"></div>
-            <div class="row" id="grp0Row" hidden><button class="btn" id="grp0Btn" type="button">Group my skills</button><button class="btn" id="stop0" type="button" hidden>Stop</button></div>
-            <div class="grp-box" id="grp0" hidden></div>
-            <div class="row add"><label class="sr" for="hSkill">New skill</label><input type="text" id="hSkill" placeholder="Add a skill, e.g. Soldering"><label class="sr" for="hWhere">Where you used it (optional)</label><input type="text" id="hWhere" placeholder="Optional: where, e.g. ECE lab"><button class="btn" id="hSkillAdd" type="button">Add skill</button></div>
+          <section class="hbase" aria-labelledby="hBaseTitle">
+            <h3 id="hBaseTitle">Base resume</h3>
+            <div id="hBase"></div>
           </section>
 
-          <section class="hsec" aria-labelledby="hExTitle">
-            <h3 id="hExTitle">Your experience</h3>
-            <div id="hExp"></div>
-            <details id="hExpForm"><summary>Add experience</summary>
-              <p class="hint small">A job, project, club, research or class work that isn't on your resume. It's kept in your record and used when it fits a job better.</p>
-              <div class="bank-grid">
-                <label class="f" for="hkKind">Type</label>
-                <select id="hkKind"><option value="experience">Job or internship</option><option value="projects">Project</option><option value="other">Club, activity or research</option></select>
-                <label class="f" for="hkHead">Organization or project name</label><input type="text" id="hkHead" placeholder="e.g. City Food Bank">
-                <label class="f" for="hkSub">Your role</label><input type="text" id="hkSub" placeholder="e.g. Volunteer Coordinator">
-                <label class="f" for="hkDate">Dates</label><input type="text" id="hkDate" placeholder="e.g. Jan 2025 – May 2025">
-                <label class="f" for="hkLoc">Location (optional)</label><input type="text" id="hkLoc" placeholder="e.g. Austin, TX">
-                <label class="f" for="hkTools">Tools used (optional)</label><input type="text" id="hkTools" placeholder="e.g. Excel, Canva">
-                <label class="f" for="hkFacts">What you did, one fact per line</label><textarea id="hkFacts" rows="4" placeholder="Scheduled 25 volunteers for weekend shifts&#10;Moved sign-ups from paper to a shared spreadsheet"></textarea>
-              </div>
-              <div class="row"><button class="btn" id="hkAdd" type="button">Add to my record</button></div>
-            </details>
-          </section>
+          <div class="rec">
+            <section class="hsec" aria-labelledby="hSkTitle">
+              <h3 id="hSkTitle">Skills</h3>
+              <div id="hSkills"></div>
+              <div class="row" id="grp0Row" hidden><button class="btn" id="grp0Btn" type="button">Group my skills</button><button class="btn" id="stop0" type="button" hidden>Stop</button></div>
+              <div class="grp-box" id="grp0" hidden></div>
+              <div class="row add"><label class="sr" for="hSkill">New skill</label><input type="text" id="hSkill" placeholder="Add a skill, e.g. Soldering"><label class="sr" for="hWhere">Where you used it (optional)</label><input type="text" id="hWhere" placeholder="Optional: where, e.g. ECE lab"><button class="btn" id="hSkillAdd" type="button">Add skill</button></div>
+            </section>
 
-          <section class="hsec" aria-labelledby="hFaTitle">
-            <h3 id="hFaTitle">Details you've confirmed</h3>
-            <p class="hint small">Numbers, results and specifics about an entry, like how many people used something or how much time it saved. Claude uses them to make bullets stronger.</p>
-            <div id="hFacts"></div>
-            <details id="hFactForm"><summary>Add a detail</summary>
-              <label class="f" for="hFactAbout">Which entry is it about?</label><select id="hFactAbout"></select>
-              <label class="f" for="hFact">The detail</label><textarea id="hFact" rows="2" placeholder="e.g. The script cut weekly report time from 3 hours to 20 minutes"></textarea>
-              <div class="row"><button class="btn" id="hFactAdd" type="button">Add detail</button></div>
-            </details>
-          </section>
-          <section class="hsec" aria-labelledby="hDataTitle">
-            <h3 id="hDataTitle">Your saved data</h3>
-            <p class="hint small" id="dataHint">Your resume, record and tailored resumes are kept in this browser.</p>
+            <section class="hsec"><div class="ct-box" id="ctBox0"></div></section>
+
+            <section class="hsec" aria-labelledby="hExTitle">
+              <h3 id="hExTitle">Experience</h3>
+              <div id="hExp"></div>
+              <details id="hExpForm"><summary>Add experience</summary>
+                <p class="hint small">A job, project, club, research or class work that isn't on your resume. It's kept in your record and used when it fits a job better.</p>
+                <div class="bank-grid">
+                  <label class="f" for="hkKind">Type</label>
+                  <select id="hkKind"><option value="experience">Job or internship</option><option value="projects">Project</option><option value="other">Club, activity or research</option></select>
+                  <label class="f" for="hkHead">Organization or project name</label><input type="text" id="hkHead" placeholder="e.g. City Food Bank">
+                  <label class="f" for="hkSub">Your role</label><input type="text" id="hkSub" placeholder="e.g. Volunteer Coordinator">
+                  <label class="f" for="hkDate">Dates</label><input type="text" id="hkDate" placeholder="e.g. Jan 2025 – May 2025">
+                  <label class="f" for="hkLoc">Location (optional)</label><input type="text" id="hkLoc" placeholder="e.g. Austin, TX">
+                  <label class="f" for="hkTools">Tools used (optional)</label><input type="text" id="hkTools" placeholder="e.g. Excel, Canva">
+                  <label class="f" for="hkFacts">What you did, one fact per line</label><textarea id="hkFacts" rows="4" placeholder="Scheduled 25 volunteers for weekend shifts&#10;Moved sign-ups from paper to a shared spreadsheet"></textarea>
+                </div>
+                <div class="row"><button class="btn" id="hkAdd" type="button">Add to my record</button></div>
+              </details>
+            </section>
+
+            <section class="hsec" aria-labelledby="hFaTitle">
+              <h3 id="hFaTitle">Confirmed details</h3>
+              <p class="hint small">Numbers and results about an entry, like how many people used something or how much time it saved. Claude uses them to make bullets stronger.</p>
+              <div id="hFacts"></div>
+              <details id="hFactForm"><summary>Add a detail</summary>
+                <label class="f" for="hFactAbout">Which entry is it about?</label><select id="hFactAbout"></select>
+                <label class="f" for="hFact">The detail</label><textarea id="hFact" rows="2" placeholder="e.g. The script cut weekly report time from 3 hours to 20 minutes"></textarea>
+                <div class="row"><button class="btn" id="hFactAdd" type="button">Add detail</button></div>
+              </details>
+            </section>
+          </div>
+
+          <section class="hdata" aria-labelledby="hDataTitle">
+            <div><h3 class="sr" id="hDataTitle">Your saved data</h3><p class="dim small" id="dataHint">Your resume, record and tailored resumes are kept in this browser.</p></div>
             <div class="row"><button class="btn danger" id="clearSaved" type="button">Clear my saved data</button></div>
           </section>
           <p class="status" id="s0" role="status"></p>
@@ -126,7 +133,7 @@
             <ol class="how">
               <li><b>Your record.</b> Tick the skills you've used and add experience that isn't on your resume. Saying where is optional.</li>
               <li><b>The job.</b> Paste a posting. The gap report comes first: what you have, what you might, and what's missing.</li>
-              <li><b>One page.</b> The strongest true version, as a PDF in Jake's LaTeX layout, with a cover letter if you want one.</li>
+              <li><b>One page.</b> The strongest true version, as a PDF in a clean LaTeX layout, with a cover letter if you want one.</li>
             </ol>
             <h3>What it won't do</h3>
             <ul class="never">
@@ -211,7 +218,6 @@
 
         <aside class="proof" aria-label="Resume preview">
           <div class="proof-bar"><span class="proof-title" id="sheetLabel">Preview</span><span id="fit"></span></div>
-          <div class="pagebar" id="pageBar" aria-hidden="true">One page<i></i><b></b></div>
           <div class="proof-bed" tabindex="0" aria-label="Preview area">
             <div class="ex-key" id="exKey" hidden>
               <ol>
@@ -219,8 +225,7 @@
                 <li><b>Asked for, not added.</b> The posting also wants Tableau. Alex hasn't used it, so it stays off and the gap report suggests a way to learn it.</li>
               </ol>
             </div>
-            <div class="sheet" id="sheet" tabindex="0" aria-label="Resume page"></div>
-            <div class="pdfv" id="pdfv" hidden></div>
+            <div class="plate"><div class="sheet" id="sheet" tabindex="0" aria-label="Resume page"></div><div class="pdfv" id="pdfv" hidden></div></div>
           </div>
         </aside>
       </div>

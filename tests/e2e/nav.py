@@ -71,7 +71,7 @@ with sync_playwright() as p:
     dis = pg.evaluate("[...document.querySelectorAll('#steps button')].map(b => b.disabled)")
     ok("only Home and step 1 are open before a resume is read", dis == [False, False, True, True, True], dis)
     ok("JB-27 is gone from the top bar", "JB" not in pg.inner_text(".top"))
-    ok("the tool has its own look, not the personal site's", "Big Shoulders" not in pg.evaluate("getComputedStyle(document.querySelector('h2')).fontFamily") and pg.evaluate("getComputedStyle(document.body).fontFamily").startswith('"Atkinson'))
+    ok("the tool has its own look, not the personal site's", "Big Shoulders" not in pg.evaluate("getComputedStyle(document.querySelector('h2')).fontFamily") and pg.evaluate("getComputedStyle(document.body).fontFamily").startswith('"Hanken Grotesk"'))
     ok("a new visitor starts on step 1", pg.is_visible("#p1"))
     pg.click("#homeLink"); ok("'Resume Tailor' in the top bar goes home", pg.is_visible("#p0") and pg.url.endswith("#home"))
     ok("home tells a new visitor where to start", "Start with your resume" in pg.inner_text("#homeActions"))

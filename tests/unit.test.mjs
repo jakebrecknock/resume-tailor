@@ -496,10 +496,10 @@ test("cover letter prompts carry the avoid-ai-writing rules, and polishing rewri
 });
 
 // ---------- the look: guard against the usual generated-site tells ----------
-test("styles keep the lab-notebook look and avoid generated-site tells", () => {
+test("styles keep the plate look and avoid generated-site tells", () => {
   const css = fs.readFileSync(new URL("../docs/styles.css", import.meta.url), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
   const fams = new Set([...css.matchAll(/font-family:\s*"([^"]+)"/g)].map(m => m[1]));
-  assert.deepEqual([...fams].sort(), ["Atkinson Hyperlegible Mono", "Atkinson Hyperlegible Next", "CMU Serif"], "one reading face, its mono for data, and the PDF's face for the resume preview");
+  assert.deepEqual([...fams].sort(), ["Atkinson Hyperlegible Mono", "CMU Serif", "Hanken Grotesk"], "one grotesque for the interface, a mono for data, and the PDF's face for the resume preview");
   assert.ok(!/(linear|radial|conic)-gradient\([^)]*#[0-9a-f]{3,6}[^)]*#[0-9a-f]{3,6}/i.test(css), "no color-to-color gradient washes");
   assert.ok(!/background-clip:\s*text/.test(css), "no gradient text");
   assert.ok(!/backdrop-filter/.test(css), "no glass");
@@ -516,8 +516,9 @@ test("styles keep the lab-notebook look and avoid generated-site tells", () => {
   // The three truth states differ in line form, not only color.
   assert.match(css, /\.wit\.maybe \.wit-v \{[^}]*dashed/); assert.match(css, /\.wit\.no \.wit-v \{[^}]*line-through/);
   assert.match(css, /\.sheet \{[^}]*var\(--face\)/, "the preview is set in the PDF's face");
-  for (const f of ["cmu-serif-500-roman", "cmu-serif-700-roman", "cmu-serif-500-italic", "atkinson-hyperlegible-mono-latin"]) assert.ok(fs.statSync(new URL("../docs/fonts/" + f + ".woff2", import.meta.url)).size < 60000, f + " is subset");
-  assert.ok(fs.existsSync(new URL("../docs/fonts/OFL-Atkinson-Hyperlegible-Mono.txt", import.meta.url)), "the mono face's license ships with it");
+  for (const f of ["cmu-serif-500-roman", "cmu-serif-700-roman", "cmu-serif-500-italic", "atkinson-hyperlegible-mono-latin", "hanken-grotesk-latin", "hanken-grotesk-latin-ext"]) assert.ok(fs.statSync(new URL("../docs/fonts/" + f + ".woff2", import.meta.url)).size < 60000, f + " is subset");
+  for (const l of ["OFL-Atkinson-Hyperlegible-Mono.txt", "OFL-Hanken-Grotesk.txt"]) assert.ok(fs.existsSync(new URL("../docs/fonts/" + l, import.meta.url)), l + " ships with its font");
+  assert.ok(!/pagebar|pageBar/.test(css + fs.readFileSync(new URL("../docs/index.html", import.meta.url), "utf8")), "no page-fill meter");
   const html = fs.readFileSync(new URL("../docs/index.html", import.meta.url), "utf8");
   assert.ok(!/fonts\.googleapis|schibsted/i.test(html), "fonts are self-hosted");
   assert.match(html, /<span class="sec-path">Step 1 of 4<\/span>/, "step count kept");
