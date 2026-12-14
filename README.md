@@ -1,6 +1,6 @@
 # Resume Tailor
 
-Build a record of what you've actually done, paste any job posting, and get an honest gap report plus the strongest true one-page resume for that job (Jake's LaTeX template, compiled to PDF). Signed-in users' records are remembered, so every resume builds on everything they've confirmed.
+Build a record of what you've actually done, paste any job posting, and get an honest gap report plus the strongest true one-page resume for that job (Jake's LaTeX template, compiled to PDF). No posting yet? It can build the strongest general resume for your field from the same record. Signed-in users' records are remembered, so every resume builds on everything they've confirmed.
 
 - `docs/` is the tool's page, served for now by GitHub Pages at **jakebrecknock.com/resume-tailor**. It's its own product with its own look; all paths are relative, so it can move to its own host.
 - `worker/` is a Cloudflare Worker: sign-in, the remembered profile, usage limits, saved resumes, Claude streaming and PDF compiling.
@@ -128,7 +128,7 @@ To serve the Worker at `api.jakebrecknock.com` instead of `*.workers.dev` (which
 |---|---|---|
 | `REQUIRE_LOGIN` | `true` | Claude and PDF steps need a signed-in user |
 | `FREE_RUNS_PER_MONTH` | `20` | Tailored resumes per user per month (UTC) |
-| `COUNTED_TASKS` | `tailor` | Which steps count as a run |
+| `COUNTED_TASKS` | `tailor,general` | Which steps count as a run (a tailored or a general resume) |
 | `DAILY_CALL_LIMIT` | `60` | All Claude calls per user per 24 hours |
 | `ADMIN_EMAILS` | your email | These sign-ins get the unlimited plan and the admin page |
 | `EMAIL_FROM` | `Resume Tailor <sign-in@jakebrecknock.com>` | Sender of sign-in codes; its domain must be verified in Resend |

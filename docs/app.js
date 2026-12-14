@@ -407,13 +407,13 @@ function livePreview(pick, label) {
   fn.cancel = () => { done = true; clearTimeout(timer); timer = null; };
   return fn;
 }
-function findingsHTML(list, title) {
+function findingsHTML(list, title, tag) {
   if (!list.length) return "";
   const name = { error: "Probably wrong", check: "Check this", style: "Polish" };
   const fix = f => f.fix === "sort" ? '<div class="row"><button class="btn" type="button" data-fix="sort" data-si="' + f.si + '">Put ' + h(f.where) + " in date order</button></div>"
     : f.fix === "group" ? '<div class="row"><button class="btn" type="button" data-fix="group">Group my skills</button></div>'
     : f.fix === "spell" ? '<div class="row">' + (f.suggestions || []).slice(0, 2).map(w => '<button class="btn" type="button" data-spellfix="' + h(f.word) + '" data-to="' + h(w) + '">Change to "' + h(w) + '"</button>').join("") + '<button class="linkish" type="button" data-spellignore="' + h(f.word) + '">Ignore "' + h(f.word) + '"</button></div>' : "";
-  return '<div class="findings"><h3>' + h(title) + "</h3>" + list.map(f => '<div class="finding ' + f.level + '"><span class="lvl">' + name[f.level] + ": " + h(f.where) + "</span><div>" + h(f.msg) + "</div>" + (f.text && f.text !== f.term ? "<q>" + h(f.text) + "</q>" : "") + fix(f) + "</div>").join("") + "</div>";
+  return '<div class="findings"><h3>' + h(title) + (tag ? ' <span class="tag">' + h(tag) + "</span>" : "") + "</h3>" + list.map(f => '<div class="finding ' + f.level + '"><span class="lvl">' + name[f.level] + ": " + h(f.where) + "</span><div>" + h(f.msg) + "</div>" + (f.text && f.text !== f.term ? "<q>" + h(f.text) + "</q>" : "") + fix(f) + "</div>").join("") + "</div>";
 }
 
 /* ================= pdf.js ================= */
@@ -549,7 +549,7 @@ function renderHome() {
   // What to do next, depending on how far the person has got.
   const acts = [];
   if (!S.resume) acts.push('<button class="btn btn-solid" type="button" data-home-go="1">Start with your resume</button>');
-  else acts.push('<button class="btn btn-solid" type="button" data-home-go="' + (S.verified.length ? 3 : 2) + '">Tailor it for a new job</button>');
+  else acts.push('<button class="btn btn-solid" type="button" data-home-go="' + (S.verified.length ? 3 : 2) + '">Tailor it for a new job</button><button class="btn" type="button" data-home-general>Build a general resume</button>');
   $("homeActions").innerHTML = acts.join("");
   $("homeHint").textContent = S.resume ? "Everything you've made and everything the tool knows about you. Anything you add here is used the next time Claude writes a resume, only where it fits the job." : "Start by reading your resume. After that, this page keeps your resumes, skills and experience in one place.";
 
@@ -606,7 +606,7 @@ function renderHome() {
   $("hFactAbout").innerHTML = opts.length ? opts.map(o => '<option value="' + h(o) + '">' + h(o) + "</option>").join("") : '<option value="">Add experience first</option>';
   $("hFactAdd").disabled = !opts.length;
 }
-for (const id of ["homeActions", "hBase"]) $(id).addEventListener("click", e => { const b = e.target.closest("[data-home-go]"); if (b) go(+b.dataset.homeGo); });
+for (const id of ["homeActions", "hBase"]) $(id).addEventListener("click", e => { const b = e.target.closest("[data-home-go]"); if (b) go(+b.dataset.homeGo); if (e.target.closest("[data-home-general]")) { go(3); $("general").click(); } });
 $("pastFilter").addEventListener("input", renderHome);
 $("pastList").addEventListener("submit", e => {
   const f = e.target.closest("[data-renform]"); if (!f) return; e.preventDefault();
@@ -675,12 +675,12 @@ $("paste").addEventListener("input", e => { S.text = e.target.value; save(false)
 $("major").addEventListener("input", e => { S.major = e.target.value; save(false); });
 function renderReadChecks() {
   // A first visit opens with what the tool does and what it won't; once there's a resume, straight to work.
-  $("intro").hidden = $("after").hidden = !!S.resume;
+  $("intro").hidden = $("after").hidden = !!S.resume; $("readyBox").hidden = !S.resume;
   mountContact("1");
   const f = S.resume && S.text ? checkExtraction(S.text, S.resume) : [];
   $("readChecks").innerHTML = findingsHTML(f, f.length ? "Compare these with your original" : "");
   // Structure worth fixing before tailoring, whether the resume came from a PDF or was started here.
-  $("baseNotes").innerHTML = S.resume ? findingsHTML(checkBase(S.resume), "Suggestions for your base resume") : "";
+  $("baseNotes").innerHTML = S.resume ? findingsHTML(checkBase(S.resume), "Suggestions for your base resume", "Optional") : "";
   clearTimeout(baseSpellTimer); baseSpellTimer = setTimeout(() => spellInto("baseSpell", S.resume, "base"), 400);
 }
 let baseSpellTimer = null;
@@ -947,7 +947,7 @@ $("job").addEventListener("input", e => { S.job = e.target.value; save(false); }
 const list = (items, f) => (items && items.length ? "<ul>" + items.map(f).join("") + "</ul>" : '<p class="dim small">None.</p>');
 function renderGap() {
   $("job").value = S.job || "";
-  const g = S.gap; if (!g) { $("gapOut").innerHTML = ""; $("tailorRow").hidden = true; return; }
+  const g = S.gap; if (!g || g.general) { $("gapOut").innerHTML = ""; $("tailorRow").hidden = true; return; }
   const qs = (g.possibly_true || []).map((q, i) => { const a = S.answers[q.item] || {};
     return '<div class="q"><b>' + h(q.item) + '</b><div class="dim small">' + h(q.question) + '</div><div class="yn"><button type="button" data-yn="' + i + '" data-v="1" aria-pressed="' + (a.yes === true) + '">Yes</button><button type="button" data-yn="' + i + '" data-v="0" aria-pressed="' + (a.yes === false) + '">No</button></div>' +
       (a.yes ? '<input type="text" data-aev="' + i + '" value="' + h(a.ev || "") + '" placeholder="Optional: where? Lets Claude put it in the right bullet">' : "") + "</div>"; }).join("");
@@ -958,19 +958,19 @@ function renderGap() {
   const yesNow = (g.possibly_true || []).filter(q => S.answers[q.item] && S.answers[q.item].yes).map(q => ({ item: q.item }));
   const mt = matchText(matchSummary(g, { yes: yesNow, resume: S.resume, bank: S.bank, verified: S.verified, facts: S.facts }));
   $("gapOut").innerHTML = (g.role || g.company ? "<p><b>" + h([g.role, g.company].filter(Boolean).join(" at ")) + "</b></p>" : "") + (mt ? '<p class="match">' + h(mt) + ".</p>" : "") + ((g.not_true || []).length ? '<span class="tally-no">' + g.not_true.length + " not true yet: stays off</span>" : "") +
+    (qs ? '<section class="gsec gsec-ask"><h3><span class="dot maybe" aria-hidden="true"></span><span>Answer these first</span> <span class="tag req">Required</span></h3><p class="dim small">Say yes only if it\'s true. A no keeps it off your resume.</p>' + qs + "</section>" : "") +
+    '<section class="gsec"><h3><span class="dot miss" aria-hidden="true"></span>Missing: won\'t be added</h3>' + list(g.not_true, m => '<li class="wrow no"><span><b>' + h(m.item) + '</b><span class="how-to">How to build it: ' + h(m.how_to_build) + '</span></span><span class="wit no"><span class="wit-k">No witness</span><span class="wit-v">Not in your record</span></span></li>') + "</section>" +
     '<section class="gsec"><h3><span class="dot ok" aria-hidden="true"></span>Matched</h3>' + list(g.matched, m => { const unsure = warn.some(w => w.text === m.item);
       return '<li class="wrow"><b>' + h(m.item) + '</b><span class="wit' + (unsure ? " maybe" : "") + '"><span class="wit-k">' + (unsure ? "Check: not found in your record" : "Witnessed by") + '</span><span class="wit-v">' + h(m.where || "Your record") + "</span></span></li>"; }) +
     ((S.gapMoved || []).length ? '<p class="dim small">Claude listed ' + h(S.gapMoved.map(m => m.item).join(", ")) + " as missing, but " + (S.gapMoved.length > 1 ? "they're" : "it's") + " in your record, so the tool moved " + (S.gapMoved.length > 1 ? "them" : "it") + " to matched.</p>" : "") +
     findingsHTML(warn, "Double-check these matches") + "</section>" +
-    '<section class="gsec gsec-ask"><h3><span class="dot maybe" aria-hidden="true"></span><span>Possibly true: confirm each</span></h3>' + (qs || '<p class="dim small">None.</p>') + "</section>" +
-    '<section class="gsec"><h3><span class="dot miss" aria-hidden="true"></span>Missing: won\'t be added</h3>' + list(g.not_true, m => '<li class="wrow no"><span><b>' + h(m.item) + '</b><span class="how-to">How to build it: ' + h(m.how_to_build) + '</span></span><span class="wit no"><span class="wit-k">No witness</span><span class="wit-v">Not in your record</span></span></li>') + "</section>" +
-    (strong ? '<section class="gsec"><h3><span class="dot ink" aria-hidden="true"></span>Make it stronger</h3><p class="dim small">True specifics turn a good bullet into a strong one. Your answers are added to your record.</p>' + strong + "</section>" : "");
+    (strong ? '<section class="gsec"><h3><span class="dot ink" aria-hidden="true"></span>Make it stronger <span class="tag">Optional</span></h3><p class="dim small">Skip any you can\'t answer. True specifics turn a good bullet into a strong one, and your answers are added to your record.</p>' + strong + "</section>" : "");
   $("tailorRow").hidden = false; checkAnswers();
 }
 function checkAnswers() {
   const qs = (S.gap && S.gap.possibly_true) || [];
   const left = qs.filter(q => { const a = S.answers[q.item]; return !a || a.yes == null; }).length;
-  $("tailor").disabled = left > 0; $("tailorNote").textContent = left ? left + " question" + (left > 1 ? "s" : "") + " left" : "";
+  $("tailor").disabled = left > 0; $("tailorNote").textContent = left ? left + " question" + (left > 1 ? "s" : "") + " left to answer above" : "Ready. Anything marked Optional can stay blank.";
 }
 $("gapOut").addEventListener("click", e => { const b = e.target.closest("[data-yn]"); if (!b) return; const q = S.gap.possibly_true[+b.dataset.yn]; const a = S.answers[q.item] || {}; a.yes = b.dataset.v === "1"; S.answers[q.item] = a; save(false); renderGap(); });
 $("gapOut").addEventListener("input", e => {
@@ -989,6 +989,17 @@ $("getGap").addEventListener("click", async () => {
   // Double-check Claude: anything it called missing that is in the record counts as matched.
   const rc = reconcileGap(S.resume, g, S.bank, S.verified, S.facts);
   S.gap = rc.gap; S.gapMoved = rc.moved; S.answers = {}; S.strong = {}; S.result = null; save(false); $("s3").textContent = "Here's the gap report. Answer the questions, then tailor."; renderGap();
+});
+// No posting: the strongest general resume for the person's field, under the same rules and checks.
+$("general").addEventListener("click", async () => {
+  tidy(S.resume); $("general").disabled = true;
+  const t = await callClaude("general", { resume: S.resume, bank: S.bank, verified: S.verified, facts: S.facts, major: S.major || "", budget: BUDGET, now: estLines(S.resume) },
+    { stopBtn: $("stop3"), statusEl: $("s3"), label: "Writing your strongest general resume...", onText: livePreview(p => p.resume, "Claude is writing") });
+  $("general").disabled = false;
+  if (t === null) { showSheet(S.resume, "Your resume"); return; }
+  if (!t || !okResume(t.resume)) { $("s3").className = "status err"; $("s3").textContent = ERR.invalid_json; return; }
+  S.gap = { general: true, role: "General resume", company: "" }; S.gapMoved = []; S.job = ""; S.answers = {}; S.strong = {}; S.result = null;
+  finish(t, []);
 });
 $("tailor").addEventListener("click", async () => {
   const g = S.gap, qs = g.possibly_true || [];
@@ -1082,7 +1093,7 @@ function renderResult() {
   const tplNow = R.template || "jake";
   $("resOut").innerHTML =
     '<div id="tplBox">' + tplPickerHTML(R) + "</div>" +
-    "<div class='row'><button class='btn btn-solid' id='dlPdf' type='button' disabled>Download PDF</button><button class='btn' id='dlDocx' type='button'>Download Word</button><button class='btn' id='dlTex' type='button'>Download .tex</button><button class='btn' id='dlZip' type='button'>Overleaf .zip</button><button class='btn' id='copyTex' type='button'>Copy .tex</button><span class='dim small' id='copyMsg'></span></div>" +
+    "<div class='row'><button class='btn btn-solid' id='dlPdf' type='button' disabled>Download PDF</button></div><p class='also'>Other formats: <button class='linkish' id='dlDocx' type='button'>Word</button><button class='linkish' id='dlTex' type='button'>.tex</button><button class='linkish' id='dlZip' type='button'>Overleaf .zip</button><button class='linkish' id='copyTex' type='button'>Copy .tex</button><span class='dim small' id='copyMsg' role='status'></span></p>" +
     '<div class="ct-box" id="ctBox4"></div>' +
     "<div class='row'><button class='btn' id='cmpBtn' type='button' aria-haspopup='dialog'>Compare with original</button><button class='btn' id='editRes' type='button' aria-expanded='false' aria-controls='resEditor'>Edit by hand</button><button class='btn btn-solid' id='applyEdits' type='button' hidden>Update PDF and checks</button></div><div class='editor' id='resEditor' hidden></div>" +
     '<div class="warn" id="trimBox" hidden>This runs past one page. <div class="row" style="margin-top:10px"><button class="btn" id="trimBtn" type="button">Trim to one page</button></div></div>' +
@@ -1090,7 +1101,7 @@ function renderResult() {
     findingsHTML(findings, "Checks") + '<div id="resSpell"></div>' +
     (R.warnings.length ? '<div class="warn"><b>Fixed automatically</b><ul>' + R.warnings.map(w => "<li>" + h(w) + "</li>").join("") + "</ul></div>" : "") +
     notesHTML(R.notes) +
-    "<h3>Gap report</h3>" + (matchText(matchSummary(g, { yes: R.yes, resume: S.resume, bank: S.bank, verified: S.verified, facts: S.facts })) ? "<p class='match'>" + h(matchText(matchSummary(g, { yes: R.yes, resume: S.resume, bank: S.bank, verified: S.verified, facts: S.facts }))) + ".</p>" : "") + "<p class='small'><b>Matched:</b> " + h((g.matched || []).map(m => m.item).join(", ") || "none") + "<br><b>Confirmed by you:</b> " + h(R.yes.map(y => y.item).join(", ") || "none") + "<br><b>Missing, not added:</b> " + h(missing.join(", ") || "none") + "</p>" +
+    (g.general ? "" : "<h3>Gap report</h3>" + (matchText(matchSummary(g, { yes: R.yes, resume: S.resume, bank: S.bank, verified: S.verified, facts: S.facts })) ? "<p class='match'>" + h(matchText(matchSummary(g, { yes: R.yes, resume: S.resume, bank: S.bank, verified: S.verified, facts: S.facts }))) + ".</p>" : "") + "<p class='small'><b>Matched:</b> " + h((g.matched || []).map(m => m.item).join(", ") || "none") + "<br><b>Confirmed by you:</b> " + h(R.yes.map(y => y.item).join(", ") || "none") + "<br><b>Missing, not added:</b> " + h(missing.join(", ") || "none") + "</p>") +
     "<h3>What changed and why</h3>" + list(R.changes, c => "<li><b>" + h(c.change) + "</b> " + h(c.why) + "</li>") +
     (R.cut.length ? "<h3>Cut to fit one page</h3>" + list(R.cut, c => "<li>" + h(c) + "</li>") : "") +
     suggestionsHTML(R) + coverHTML(R) +

@@ -41,6 +41,9 @@ This file is at the repo root, outside `docs/`, so it isn't published on the sit
 - **Links in PDFs** keep percent-encoded names, `~` home pages and `#` anchors.
 - **Tests:** `tests/worker.test.mjs` runs the Worker on a real SQLite database (Node's built-in) for all of the above; CI runs it. Duplicate helpers merged (`ops.js` counters and dates, `docs/html.js`), the stale `tests/ci/tests.yml` copy and unused fonts removed.
 - **Privacy and Terms** updated (abuse limits, devices, what deletion removes, credits).
+- **Easier steps:** each step says what's required and what's optional. Step 1 opens with one "check the preview, then continue" box; step 2 says everything is optional; the gap report asks its yes-or-no questions first (tagged Required, at most 6) and marks "Make it stronger" Optional; step 4 has one Download PDF button with the other formats as a quiet line.
+- **General resume, no posting needed:** "Build a general resume" on step 3 and Home (new `general` task; counts as a run like `tailor`).
+- **Stricter writing rules for Claude:** one shared set of professional-writing rules (change only what helps, no placeholders, no filler, consistent form) and a self-check before every rewrite; the page flags any blank left to fill in.
 - **New look: the lab notebook** (chosen on December 14 from two rounds of options): see README, Look, and `PRODUCT.md`.
 
 ## Jake's own steps (not code)

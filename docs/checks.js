@@ -109,6 +109,8 @@ export function reconcileGap(r, gap, bank = [], verified = [], facts = []) {
 }
 
 // Step 4: review the tailored resume against the original, your answers and the posting.
+// Blanks a writer leaves to fill in: [number], X%, TBD, (add metric).
+const PLACEHOLDER = /\[[^\]]{0,40}\]|\bX{1,3}%|\b(?:TBD|TODO|N\/A)\b|\((?:add|insert)[^)]{0,30}\)/i;
 export function checkTailored(orig, t, { verified = [], yes = [], posting = "", sourceText = "", bank = [], facts = [] } = {}) {
   const out = [];
   if (!orig || !t) return out;
@@ -126,6 +128,8 @@ export function checkTailored(orig, t, { verified = [], yes = [], posting = "", 
         const key = squash(it.text);
         if (seen.has(key)) out.push({ level: "style", where: it.where, text: it.text, msg: "This bullet appears twice." });
         seen.add(key);
+        const ph = it.text.match(PLACEHOLDER);
+        if (ph) out.push({ level: "error", where: it.where, text: it.text, term: ph[0], msg: 'A blank was left to fill in: "' + ph[0] + '". Replace it with the real detail or remove it.' });
         if (it.text.length > 220) out.push({ level: "style", where: it.where, text: it.text, msg: "Runs past two lines (" + it.text.length + " characters). Aim for under 200." });
         for (const f of FILLER) if (lower.includes(f)) out.push({ level: "style", where: it.where, text: it.text, msg: 'Filler word: "' + f + '".', term: f });
         if (origBullets.has(key)) continue;

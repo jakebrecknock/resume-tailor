@@ -546,6 +546,18 @@ dialog#reportDlg { width: min(560px, calc(100vw - 24px)); max-height: calc(100vh
 #searchForm input { flex: 1 1 240px; width: auto; }
 
 /* ---------- smaller screens ---------- */
+/* Ease of use: what's required, what's optional, and the one next action. */
+.tag { display: inline-block; margin-left: 8px; padding: 1px 7px; font: 700 12px/1.5 var(--font); letter-spacing: 0; color: var(--ink-2); background: var(--card); border: 1px solid var(--ink-3); border-radius: 3px; vertical-align: 2px; }
+.tag.req { color: var(--on-act); background: var(--act); border-color: var(--act); }
+.next-up { margin: 22px 0 8px; padding: 16px 18px; background: var(--card); border: 1px solid var(--act); border-radius: 4px; }
+.next-up h3 { margin: 0 0 6px; }
+.next-up p { margin: 0; }
+.next-up .row { margin-top: 14px; }
+.alt-path { margin-top: 34px; padding-top: 20px; border-top: 1px solid var(--rule); }
+.alt-path h3 { margin: 0 0 4px; }
+.alt-path p { margin: 0; color: var(--ink-2); }
+.also { margin: 10px 0 0; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; font-size: 15px; color: var(--ink-2); }
+.also .linkish { min-height: 40px; }
 /* Review fixes: unwitnessed matches, the "not true" tally, Home's tracker grid, fixed preview scale. */
 .gap li.wrow:has(.wit.maybe) { background: var(--maybe-bg); border: 1px dashed var(--maybe-line); }
 .tally-no { display: inline-block; margin: 12px 0 0 8px; padding: 8px 12px; font: 700 15px/1.4 var(--font); color: var(--no); background: var(--no-bg); border: 1px solid var(--no-line); border-radius: 4px; }

@@ -135,15 +135,20 @@
               <li>Keep your job postings. They're used once and not stored on this site.</li>
             </ul>
           </div>
-          <div id="readChecks"></div>
+          <div class="next-up" id="readyBox" hidden>
+              <h3>Check the preview, then continue</h3>
+              <p>Compare the preview with your original resume. If it's right, continue. Anything marked <i>Check</i> below is worth a look first; everything else on this step is optional.</p>
+              <div class="row"><button class="btn btn-solid" id="to2" type="button">Looks right, next</button></div>
+            </div>
+            <div id="readChecks"></div>
           <div id="baseNotes"></div>
           <div id="baseSpell"></div>
           <div class="grp-box" id="grp1" hidden></div>
           <div id="fixBox" hidden>
             <div class="ct-box" id="ctBox1"></div>
-            <label class="f" for="fix">Anything wrong in the preview?</label>
+            <label class="f" for="fix">Anything wrong in the preview? <span class="tag">Optional</span></label>
             <textarea id="fix" rows="3" placeholder="e.g. My title at the bookstore job was Shift Lead, not Cashier"></textarea>
-            <div class="row"><button class="btn" id="fixBtn" type="button">Fix it</button><button class="btn" id="editBase" type="button" aria-expanded="false" aria-controls="baseEditor">Edit by hand</button><button class="btn" id="basePdf" type="button">Download as PDF</button><button class="btn btn-solid" id="to2" type="button">Looks right, next</button></div>
+            <div class="row"><button class="btn" id="fixBtn" type="button">Fix it</button><button class="btn" id="editBase" type="button" aria-expanded="false" aria-controls="baseEditor">Edit by hand</button><button class="btn" id="basePdf" type="button">Download as PDF</button></div>
             <div class="row undo-row"><button class="btn" id="undo1" type="button" data-undo="-1" disabled>Undo</button><button class="btn" id="redo1" type="button" data-undo="1" disabled>Redo</button></div>
             <div class="editor" id="baseEditor" hidden></div>
           </div>
@@ -151,8 +156,9 @@
 
         <section class="panel" id="p2" aria-labelledby="h2" hidden>
           <div class="sec-head"><h2 tabindex="-1" id="h2">Your record</h2><span class="sec-path">Step 2 of 4</span></div>
-          <p class="hint">The more true things the tool knows about you, the stronger every resume gets. Tick only skills you've actually used. Saying where (a class, project, job or club) is optional: skills without it can go in your Skills section, and skills with it can also be worked into the right bullet. The common-skills list comes from Claude's knowledge of typical postings.</p>
-          <div class="row"><button class="btn btn-solid" id="getSkills" type="button">Show common skills for my major</button><button class="btn" id="stop2" type="button" hidden>Stop</button></div>
+          <p class="hint"><b>Everything on this step is optional.</b> Tick skills you've actually used and add experience your resume leaves out: the more true things the tool knows, the stronger each resume gets. Saying where you used a skill is optional too. Done, or nothing to add? Press <b>Save my record, next</b> at the bottom.</p>
+          <div class="row"><button class="btn" id="getSkills" type="button">Show common skills for my major</button><button class="btn" id="stop2" type="button" hidden>Stop</button></div>
+          <p class="dim small">The list comes from Claude's knowledge of typical postings in your field.</p>
           <p class="status" id="s2" role="status"></p>
           <div id="skillList"></div>
           <div class="row" id="grp2Row" hidden><button class="btn" id="grp2Btn" type="button">Group my skills</button><span class="dim small">Sorts your resume's skills and the ones you ticked into groups like Languages and Software.</span></div>
@@ -182,12 +188,17 @@
 
         <section class="panel" id="p3" aria-labelledby="h3" hidden>
           <div class="sec-head"><h2 tabindex="-1" id="h3">The job</h2><span class="sec-path">Step 3 of 4</span></div>
-          <p class="hint">Paste the whole posting. You'll see the gap report before anything on your resume changes.</p>
+          <p class="hint">Paste the whole posting. You'll see the gap report, answer a few yes-or-no questions, and only then is your resume rewritten.</p>
           <textarea id="job" rows="9" placeholder="Paste the job description"></textarea>
           <div class="row"><button class="btn btn-solid" id="getGap" type="button">Check the gap</button><button class="btn" id="stop3" type="button" hidden>Stop</button></div>
           <p class="status" id="s3" role="status"></p>
           <div class="gap" id="gapOut"></div>
           <div class="row" id="tailorRow" hidden><button class="btn btn-solid" id="tailor" type="button">Tailor my resume</button><span class="dim small" id="tailorNote"></span></div>
+          <div class="alt-path" id="generalBox">
+            <h3>No posting yet?</h3>
+            <p>Build your strongest general resume from your whole record, for any job in your field. Same rule: nothing you haven't done.</p>
+            <div class="row"><button class="btn" id="general" type="button">Build a general resume</button></div>
+          </div>
         </section>
 
         <section class="panel" id="p4" aria-labelledby="h4" hidden>

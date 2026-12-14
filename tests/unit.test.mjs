@@ -532,3 +532,13 @@ test("link addresses keep percent-encoded names, ~home pages and #anchors, escap
   assert.equal(hrefOf({ kind: "email", url: "a@b.co" }), "mailto:a@b.co");
   assert.equal(hrefOf({ kind: "website", url: "x.org/}\\input{/etc/passwd" }), "https://x.org/input/etc/passwd", "nothing can close the link early");
 });
+
+test("a blank left to fill in is flagged, a real bracket-free bullet is not", async () => {
+  const { checkTailored } = await import("../docs/checks.js");
+  const orig = { name: "A", sections: [{ kind: "experience", title: "Experience", entries: [{ heading: "Lab", subheading: "Aide", bullets: ["Cleaned glassware"] }] }] };
+  const t = JSON.parse(JSON.stringify(orig)); t.sections[0].entries[0].bullets = ["Cleaned glassware, cutting prep time by [X] minutes", "Logged samples (add metric)"];
+  const f = checkTailored(orig, t, { sourceText: "Cleaned glassware Logged samples" }).filter(x => /blank was left/.test(x.msg));
+  assert.equal(f.length, 2); assert.equal(f[0].level, "error");
+  t.sections[0].entries[0].bullets = ["Cleaned glassware"];
+  assert.equal(checkTailored(orig, t, {}).filter(x => /blank was left/.test(x.msg)).length, 0);
+});

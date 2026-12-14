@@ -198,7 +198,7 @@ export default {
 const clearData = (env, user) => env.DB.batch(["user_data", "saved_resumes"].map(t => env.DB.prepare("DELETE FROM " + t + " WHERE user_id = ?").bind(user.id)));
 
 const requireLogin = env => !!env.DB && env.REQUIRE_LOGIN !== "false";
-const countedTasks = env => (env.COUNTED_TASKS || "tailor").split(",").map(s => s.trim());
+const countedTasks = env => (env.COUNTED_TASKS || "tailor,general").split(",").map(s => s.trim());
 const nextMonth = () => { const d = new Date(); return Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 1); };
 
 // upTo: count only rows up to this one, so calls made at once are ranked by the order they were recorded.
