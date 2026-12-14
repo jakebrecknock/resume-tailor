@@ -32,6 +32,17 @@ This file is at the repo root, outside `docs/`, so it isn't published on the sit
 - **Every layout fits one page:** the Worker tightens spacing in up to three steps and refuses a layout that still runs over; the picker shows page proofs.
 - **Visual overhaul (second try):** the marked-up draft: resume-style headings in Computer Modern, ink, highlighter and red pen, an inch ruler on the page, a first-visit intro with an example page. See README, Look. Guarded by a unit test against generated-site tells.
 
+## Built (December 14, 2026): audit fixes and a new look
+- **Email sign-in codes:** a try is counted before the code is compared, in one statement, so guesses sent all at once still get only 5 tries; a right code signs in once.
+- **Limits hold under parallel calls:** each Claude call is recorded first and ranked by order, so 10 calls at once can't slip past the monthly or daily limit.
+- **Sign-in starts are rate-limited** per IP (each one writes a row); **PDF compiles** stop at a daily site-wide total (`COMPILE_DAILY_LIMIT`) to stay fair to texlive.net.
+- **No overwrites across devices:** saving the record sends the version the page last saw; if another device saved since, the server refuses and the page loads the newer copy (Undo brings the resume back) and says so. Save failures are no longer silent.
+- **Account deletion and "Clear my saved data"** run as one transaction, and the admin and self-delete paths share one function.
+- **Links in PDFs** keep percent-encoded names, `~` home pages and `#` anchors.
+- **Tests:** `tests/worker.test.mjs` runs the Worker on a real SQLite database (Node's built-in) for all of the above; CI runs it. Duplicate helpers merged (`ops.js` counters and dates, `docs/html.js`), the stale `tests/ci/tests.yml` copy and unused fonts removed.
+- **Privacy and Terms** updated (abuse limits, devices, what deletion removes, credits).
+- **New look: the lab notebook** (chosen on December 14 from two rounds of options): see README, Look, and `PRODUCT.md`.
+
 ## Jake's own steps (not code)
 - **Turn on the new pieces:** set the secrets `ALERT_EMAIL`, `TURNSTILE_SITE_KEY` and `TURNSTILE_SECRET`, apply the new migration, add the DMARC record, and copy the CI workflow (README, Setup steps 5 to 7, and GitHub Actions).
 - **Move the Worker to api.jakebrecknock.com (optional, free, no slowdown).** Needs jakebrecknock.com's DNS moved to Cloudflare's free plan: change the nameservers at Squarespace, and check that every record (GitHub Pages, Resend, any email) came across first. Then the Worker gets a custom domain in its settings. Claude gives step-by-step instructions when Jake is ready.

@@ -1,9 +1,9 @@
+import { h as esc } from "./html.js";
 // Side-by-side comparison of the original and tailored resume, with every change marked.
 // Pure: takes two resume objects, returns HTML for each side plus counts. No DOM.
 //   Left (original): removed words and cut bullets struck through; entries left out marked.
 //   Right (tailored): new words highlighted; new bullets, added entries and moved entries tagged.
 
-const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const key = s => String(s ?? "").toLowerCase().replace(/[^a-z0-9+#]+/g, "");
 const entryKey = e => key(e.heading) + "|" + key(e.subheading);
 const toks = s => String(s ?? "").split(/\s+/).filter(Boolean);

@@ -15,8 +15,8 @@ jobs:
           node-version: 22
       - name: LaTeX for the compile tests
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends texlive-latex-base texlive-latex-recommended texlive-latex-extra texlive-fonts-recommended lmodern poppler-utils
-      - name: Unit tests (LaTeX layouts, Word files, checks, rules, spelling, prompts, alerts, reports, legal pages)
-        run: node --test tests/unit.test.mjs
+      - name: Unit tests (LaTeX layouts, Word files, checks, rules, spelling, prompts, alerts, reports, legal pages) and the Worker's limits on a real database
+        run: node --test tests/unit.test.mjs tests/worker.test.mjs
   end-to-end:
     needs: unit
     runs-on: ubuntu-latest

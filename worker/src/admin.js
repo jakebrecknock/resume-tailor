@@ -1,21 +1,10 @@
 // Anonymous event counts and the admin API. Admins are the emails in ADMIN_EMAILS.
-import { isAdmin } from "./auth.js";
+import { isAdmin, deleteAccount } from "./auth.js";
+import { DAY, monthStart, count } from "./ops.js";
 
-const DAY = 24 * 3600 * 1000;
-const today = () => new Date().toISOString().slice(0, 10);
 const CLIENT_CODES = new Set(["invalid_json", "truncated", "offline", "pdf_read_failed", "pdf_render_failed", "compile_failed", "page_error", "upstream_error", "busy"]);
 
-// Adds one to today's count. Never fails the request that triggered it.
-export async function count(env, kind, code) {
-  if (!env.DB) return;
-  try {
-    await env.DB.prepare("INSERT INTO events (day, kind, code, n) VALUES (?, ?, ?, 1) ON CONFLICT(day, kind, code) DO UPDATE SET n = n + 1")
-      .bind(today(), String(kind).slice(0, 20), String(code).slice(0, 40)).run();
-  } catch {}
-}
 export const clientEvent = (env, body) => (CLIENT_CODES.has(body && body.code) ? count(env, "client", body.code) : null);
-
-const monthStart = () => { const d = new Date(); return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1); };
 
 export async function adminApi(env, user, path, method, body, url, json) {
   if (!user || !isAdmin(env, user.email)) return json(403, { error: "not_admin" });
@@ -64,8 +53,7 @@ export async function adminApi(env, user, path, method, body, url, json) {
       case "clearname": await env.DB.prepare("UPDATE users SET name = '' WHERE id = ?").bind(id).run(); break;
       case "delete":
         if (id === user.id) return json(400, { error: "cant_delete_self" });
-        for (const t of ["user_data", "saved_resumes", "usage", "sessions", "login_codes", "identities", "reports"]) await env.DB.prepare("DELETE FROM " + t + " WHERE user_id = ?").bind(id).run();
-        await env.DB.prepare("DELETE FROM users WHERE id = ?").bind(id).run(); break;
+        await deleteAccount(env, u); break;
       default: return json(400, { error: "bad_action" });
     }
     return json(200, { ok: true });

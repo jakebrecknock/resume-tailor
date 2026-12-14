@@ -1,7 +1,7 @@
+import { h } from "./html.js";
 import { API_BASE } from "./config.js";
 
 const $ = id => document.getElementById(id);
-const h = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 let token = null; try { token = localStorage.getItem("resumeTailor.token"); } catch {}
 const date = ms => (ms ? new Date(ms).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" }) : "");
 let offset = 0;
