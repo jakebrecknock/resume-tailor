@@ -1,3 +1,4 @@
+import { h } from "./html.js";
 import { buildTex, buildLetterTex, estLines, BUDGET, TEMPLATES } from "./latex.js";
 import { enforce, norm } from "./rules.js";
 import { parsePartial, parseFinal } from "./partial-json.js";
@@ -17,12 +18,11 @@ import { API_BASE } from "./config.js";
 // The record (resume, verified skills, added experience, confirmed details) is the core of the tool.
 // It lives in this browser, and for signed-in users with "Remember my profile" on, on the server too.
 const KEY = "resumeTailor.v1", TOKEN = "resumeTailor.token";
-const blank = () => ({ step: 1, major: "", text: "", resume: null, groups: null, checks: {}, verified: [], bank: [], facts: [], job: "", gap: null, answers: {}, strong: {}, result: null, profileAt: 0, history: [], undo: [], redo: [], spellIgnore: [] });
+const blank = () => ({ step: 1, major: "", text: "", resume: null, groups: null, checks: {}, verified: [], bank: [], facts: [], job: "", gap: null, answers: {}, strong: {}, result: null, profileAt: 0, serverAt: 0, history: [], undo: [], redo: [], spellIgnore: [] });
 let S = blank();
 try { const raw = localStorage.getItem(KEY); if (raw) S = { ...blank(), ...JSON.parse(raw) }; } catch {}
 delete S.site; if (!(S.step >= 0 && S.step <= 4)) S.step = 1; // older saves
 const $ = id => document.getElementById(id);
-const h = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const J = o => JSON.stringify(o);
 let config = { providers: [], requireLogin: false, accounts: false, claude: false };
 let me = null; // { user, usage }
@@ -175,22 +175,33 @@ async function refreshMe() {
   if (S.step === 0) renderHome();
 }
 function signedOut() { token = null; me = null; try { localStorage.removeItem(TOKEN); } catch {} renderAccount(); }
+// "base" is the server copy this page last saw: if another device saved since, the server refuses,
+// and this page loads the newer copy instead of overwriting it (the base resume change stays undoable).
 async function pushProfile() {
   if (!me || !me.user.cloudSave) return;
-  try { await api("/api/me/data", { method: "PUT", body: { resume: S.resume, verified: S.verified, bank: S.bank, facts: S.facts } }); } catch {}
+  try {
+    const r = await api("/api/me/data", { method: "PUT", body: { base: S.serverAt || 0, resume: S.resume, verified: S.verified, bank: S.bank, facts: S.facts } });
+    S.serverAt = r.updatedAt; save(false);
+  } catch (e) {
+    if (e.code === "stale") { await loadServerProfile(await api("/api/me/data").catch(() => null), "Your profile was changed on another device, so that copy is loaded here. Your last change on this device wasn't saved; Undo brings back the resume as it was."); return; }
+    setMsg(e.code === "offline" ? "You're offline. Changes are kept in this browser and saved to your account with your next change." : "Your last change couldn't be saved to your account. It's kept in this browser.", true);
+  }
+}
+function loadServerProfile(d, msg) {
+  if (!d || !d.updatedAt) return;
+  if (d.resume) { S.resume = d.resume; noteBase("loading your saved copy"); }
+  S.verified = d.verified || []; S.bank = d.bank || []; S.facts = d.facts || [];
+  for (const v of S.verified) S.checks[v.skill] = { on: true, ev: v.where };
+  S.profileAt = S.serverAt = d.updatedAt; save(false);
+  setMsg(msg);
+  go(S.step, { replace: true });
 }
 async function pullProfile() {
   try {
     const d = await api("/api/me/data");
     const localEmpty = !S.resume && !S.verified.length && !S.bank.length;
-    if (d.updatedAt && (localEmpty || d.updatedAt > (S.profileAt || 0))) {
-      if (d.resume) S.resume = d.resume;
-      S.verified = d.verified || []; S.bank = d.bank || []; S.facts = d.facts || [];
-      for (const v of S.verified) S.checks[v.skill] = { on: true, ev: v.where };
-      S.profileAt = d.updatedAt; baseShadow = J(S.resume ?? null); save(false);
-      setMsg("Loaded your saved profile.");
-      go(S.step, { replace: true });
-    } else if (!localEmpty) pushProfile();
+    if (d.updatedAt && (localEmpty || d.updatedAt > (S.profileAt || 0))) loadServerProfile(d, "Loaded your saved profile.");
+    else if (!localEmpty) { S.serverAt = d.updatedAt || 0; pushProfile(); }
   } catch {}
   await pullResumes();
 }
@@ -364,14 +375,22 @@ function sheetHTML(r, marks) {
   }
   return o;
 }
+// The meter above the page: how much of one page the resume fills, estimated from the fitter's line budget.
+function setPageBar(r) {
+  const bar = $("pageBar"); if (!bar) return;
+  const frac = r ? estLines(r) / BUDGET : 0;
+  bar.style.setProperty("--fill", Math.min(1, frac).toFixed(3));
+  bar.classList.toggle("over", frac > 1);
+  bar.querySelector("b").textContent = r ? (frac > 1 ? "Over by " + Math.round((frac - 1) * 100) + "%" : Math.round(frac * 100) + "%") : "";
+}
 function showView(which) { $("sheet").hidden = which !== "sheet"; $("pdfv").hidden = which !== "pdf"; if (which === "pdf") $("exKey").hidden = true; }
 function showSheet(r, label, live, marks) {
   showView("sheet");
   // Before there's a resume, the page shows a made-up example of what you'll get, with its two notes.
   const example = !r && !live;
   $("exKey").hidden = !example; $("sheet").classList.toggle("example", example);
-  if (example) { $("sheet").innerHTML = sheetHTML(EXAMPLE, EXAMPLE_MARKS); $("sheetLabel").textContent = "Example: a tailored resume"; $("fit").textContent = "One page."; return; }
-  $("sheet").innerHTML = sheetHTML(r, marks);
+  if (example) { $("sheet").innerHTML = sheetHTML(EXAMPLE, EXAMPLE_MARKS); $("sheetLabel").textContent = "Example: a tailored resume"; $("fit").textContent = "One page."; setPageBar(EXAMPLE); return; }
+  $("sheet").innerHTML = sheetHTML(r, marks); setPageBar(r);
   $("sheet").classList.toggle("live", !!live);
   if (!live && $("sheetLabel").textContent !== (label || "Preview")) $("sheet").scrollTop = 0;
   $("sheetLabel").textContent = label || "Preview";
@@ -470,10 +489,11 @@ const pastName = it => it.title || it.role || it.jobLine || "Tailored resume";
 const pastCompany = it => (it.title ? "" : it.company || "");
 const STATUS = [["saved", "Not applied yet"], ["applied", "Applied"], ["interviewing", "Interviewing"], ["offer", "Offer"], ["rejected", "Not moving forward"], ["withdrawn", "Withdrew"]];
 const todayISO = () => { const d = new Date(); return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"); };
+let entryNo = new Map();
 function pastRow(it) {
   const id = h(it.id), name = h(pastName(it)), status = it.status || "saved";
   const meta = ["Made " + when(it.at) + (it.updated && it.updated - it.at > 60000 ? ", edited " + when(it.updated) : ""), matchText(it.match), it.cover ? "Cover letter written" : ""].filter(Boolean).join(". ");
-  return '<li class="past-row" data-id="' + id + '"><div class="past-main"><b>' + name + "</b>" + (pastCompany(it) ? '<span class="dim"> at ' + h(pastCompany(it)) + "</span>" : "") + '<div class="dim small">' + h(meta) + ".</div>" +
+  return '<li class="past-row" data-id="' + id + '"><span class="past-no">No. ' + String(entryNo.get(it.id) || 0).padStart(3, "0") + '</span><div class="past-main"><b>' + name + "</b>" + (pastCompany(it) ? '<span class="dim"> at ' + h(pastCompany(it)) + "</span>" : "") + '<div class="dim small">' + h(meta) + ".</div>" +
     '<div class="track"><label class="sr" for="st-' + id + '">Where the application for ' + name + ' stands</label><select id="st-' + id + '" data-status="' + id + '" class="st-' + status + '">' + STATUS.map(([k, lab]) => '<option value="' + k + '"' + (k === status ? " selected" : "") + ">" + lab + "</option>").join("") + "</select>" +
     (status !== "saved" ? '<label class="track-date">Applied on <input type="date" data-applied="' + id + '" value="' + h(it.appliedOn || "") + '"></label>' : "") + "</div>" +
     '<details class="track-note"' + (it.note ? " open" : "") + '><summary>' + (it.note ? "Note" : "Add a note") + '</summary><label class="sr" for="nt-' + id + '">Note about ' + name + '</label><textarea id="nt-' + id + '" rows="2" maxlength="500" data-note="' + id + '" placeholder="e.g. Recruiter: Sam Lee. Interview on the 14th.">' + h(it.note || "") + "</textarea></details>" +
@@ -539,7 +559,7 @@ function renderHome() {
     $("hBase").innerHTML = '<div class="base"><div class="base-thumb" aria-hidden="true"><div class="sheet">' + sheetHTML(S.resume) + '</div></div><div class="base-info"><b class="base-name">' + h(S.resume.name || "Your resume") + '</b>' +
       '<p class="dim small">Every tailored resume starts from this one. Nothing that isn\'t here or in your record gets added.</p>' +
       '<div class="row"><button class="btn" type="button" data-home-go="1">Edit base resume</button><button class="btn" type="button" id="basePdfHome">Download PDF</button><button class="linkish" type="button" id="baseTexHome">Download .tex</button></div>' +
-      '<div class="row undo-row"><button class="btn" id="undo0" type="button" data-undo="-1">Undo</button><button class="btn" id="redo0" type="button" data-undo="1">Redo</button></div></div></div><div class="ct-box" id="ctBox0"></div>';
+      '<div class="row undo-row"><button class="btn" id="undo0" type="button" data-undo="-1">Undo</button><button class="btn" id="redo0" type="button" data-undo="1">Redo</button></div></div></div>';
     $("basePdfHome").onclick = () => { tidy(S.resume); pdfButton($("basePdfHome"), S.resume, $("s0"), "Your base resume (PDF)"); };
     mountContact("0");
     $("baseTexHome").onclick = () => saveBlob(new Blob([buildTex(tidy(JSON.parse(J(S.resume))))], { type: "application/x-tex" }), fileBase() + "_Resume.tex");
@@ -547,6 +567,7 @@ function renderHome() {
 
   // Resumes you've tailored, filed by job and company, with where each application stands
   const hist = S.history || [];
+  entryNo = new Map([...hist].sort((a, b) => (a.at || 0) - (b.at || 0)).map((x, i) => [x.id, i + 1]));
   $("pastStatusRow").hidden = hist.length < 2;
   $("pastFilterRow").hidden = hist.length < 4;
   const counts = Object.fromEntries(STATUS.map(([k]) => [k, hist.filter(it => (it.status || "saved") === k).length]));
@@ -556,7 +577,7 @@ function renderHome() {
   sel.value = keep;
   const q = hist.length < 4 ? "" : $("pastFilter").value.trim().toLowerCase(), st = hist.length < 2 ? "all" : sel.value;
   const shown = hist.filter(it => (st === "all" || (it.status || "saved") === st) && (!q || [pastName(it), it.company, it.role, it.jobLine, it.note].join(" ").toLowerCase().includes(q)));
-  $("pastList").innerHTML = hist.length ? (shown.length ? '<ul class="past">' + shown.map(pastRow).join("") + "</ul>" : '<p class="dim small">No saved resume matches that.</p>')
+  $("pastList").innerHTML = hist.length ? (shown.length ? '<ul class="past">' + shown.map(it => pastRow(it)).join("") + "</ul>" : '<p class="dim small">No saved resume matches that.</p>')
     : '<p class="dim small">' + (S.resume ? "None yet. Each resume you tailor is saved here under its job and company, with a place to track the application." : "Resumes you tailor will be saved here under their job and company.") + "</p>";
 
   // Where the saved data lives, next to the button that clears it
@@ -936,12 +957,13 @@ function renderGap() {
   const warn = checkGap(S.resume, { ...g, matched: (g.matched || []).filter(m => !movedSet.has(m.item)) }, S.bank, S.verified);
   const yesNow = (g.possibly_true || []).filter(q => S.answers[q.item] && S.answers[q.item].yes).map(q => ({ item: q.item }));
   const mt = matchText(matchSummary(g, { yes: yesNow, resume: S.resume, bank: S.bank, verified: S.verified, facts: S.facts }));
-  $("gapOut").innerHTML = (g.role || g.company ? "<p><b>" + h([g.role, g.company].filter(Boolean).join(" at ")) + "</b></p>" : "") + (mt ? '<p class="match">' + h(mt) + ".</p>" : "") +
-    '<section class="gsec"><h3><span class="dot ok" aria-hidden="true"></span>Matched</h3>' + list(g.matched, m => "<li><b>" + h(m.item) + "</b>: " + h(m.where) + "</li>") +
+  $("gapOut").innerHTML = (g.role || g.company ? "<p><b>" + h([g.role, g.company].filter(Boolean).join(" at ")) + "</b></p>" : "") + (mt ? '<p class="match">' + h(mt) + ".</p>" : "") + ((g.not_true || []).length ? '<span class="tally-no">' + g.not_true.length + " not true yet: stays off</span>" : "") +
+    '<section class="gsec"><h3><span class="dot ok" aria-hidden="true"></span>Matched</h3>' + list(g.matched, m => { const unsure = warn.some(w => w.text === m.item);
+      return '<li class="wrow"><b>' + h(m.item) + '</b><span class="wit' + (unsure ? " maybe" : "") + '"><span class="wit-k">' + (unsure ? "Check: not found in your record" : "Witnessed by") + '</span><span class="wit-v">' + h(m.where || "Your record") + "</span></span></li>"; }) +
     ((S.gapMoved || []).length ? '<p class="dim small">Claude listed ' + h(S.gapMoved.map(m => m.item).join(", ")) + " as missing, but " + (S.gapMoved.length > 1 ? "they're" : "it's") + " in your record, so the tool moved " + (S.gapMoved.length > 1 ? "them" : "it") + " to matched.</p>" : "") +
     findingsHTML(warn, "Double-check these matches") + "</section>" +
     '<section class="gsec gsec-ask"><h3><span class="dot maybe" aria-hidden="true"></span><span>Possibly true: confirm each</span></h3>' + (qs || '<p class="dim small">None.</p>') + "</section>" +
-    '<section class="gsec"><h3><span class="dot miss" aria-hidden="true"></span>Missing: won\'t be added</h3>' + list(g.not_true, m => "<li><b>" + h(m.item) + "</b>. How to build it: " + h(m.how_to_build) + "</li>") + "</section>" +
+    '<section class="gsec"><h3><span class="dot miss" aria-hidden="true"></span>Missing: won\'t be added</h3>' + list(g.not_true, m => '<li class="wrow no"><span><b>' + h(m.item) + '</b><span class="how-to">How to build it: ' + h(m.how_to_build) + '</span></span><span class="wit no"><span class="wit-k">No witness</span><span class="wit-v">Not in your record</span></span></li>') + "</section>" +
     (strong ? '<section class="gsec"><h3><span class="dot ink" aria-hidden="true"></span>Make it stronger</h3><p class="dim small">True specifics turn a good bullet into a strong one. Your answers are added to your record.</p>' + strong + "</section>" : "");
   $("tailorRow").hidden = false; checkAnswers();
 }
@@ -1333,7 +1355,7 @@ function applyTheme(t) {
   document.documentElement.dataset.theme = t;
   $("themeToggle").querySelector(".tt-label").textContent = t === "dark" ? "Light" : "Dark";
   $("themeToggle").setAttribute("aria-label", t === "dark" ? "Switch to light colors" : "Switch to dark colors");
-  const m = document.querySelector('meta[name="theme-color"]'); if (m) m.content = t === "dark" ? "#151515" : "#ffffff";
+  const m = document.querySelector('meta[name="theme-color"]'); if (m) m.content = t === "dark" ? "#0e1813" : "#24392e";
   try { localStorage.setItem("rt-theme", t); } catch {}
 }
 applyTheme(document.documentElement.dataset.theme || "light");
@@ -1360,3 +1382,6 @@ renderAccount();
   if (token && !me) { await refreshMe(); if (me) { askNameIfMissing(); pullProfile(); } }
   renderAccount();
 })();
+
+// Below the two-column width the preview is a fixed 612pt page scaled to fit (see #sheet in styles.css).
+new ResizeObserver(([e]) => $("sheet").style.setProperty("--sheet-k", Math.min(1, e.contentRect.width / 612).toFixed(4))).observe(document.querySelector(".proof-bed"));

@@ -3,3 +3,10 @@ node_modules/
 .wrangler/
 tests/e2e/calls.log
 tests/e2e/*.png
+handoff/
+.DS_Store
+__pycache__/
+.impeccable/review/
+.impeccable/shots/
+.impeccable/questions/
+.impeccable/hook.cache.json

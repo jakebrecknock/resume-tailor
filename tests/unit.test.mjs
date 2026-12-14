@@ -496,27 +496,39 @@ test("cover letter prompts carry the avoid-ai-writing rules, and polishing rewri
 });
 
 // ---------- the look: guard against the usual generated-site tells ----------
-test("styles keep the marked-up-draft look and avoid generated-site tells", () => {
+test("styles keep the lab-notebook look and avoid generated-site tells", () => {
   const css = fs.readFileSync(new URL("../docs/styles.css", import.meta.url), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
   const fams = new Set([...css.matchAll(/font-family:\s*"([^"]+)"/g)].map(m => m[1]));
-  assert.deepEqual([...fams].sort(), ["Atkinson Hyperlegible Next", "CMU Serif"], "the resume's face for headings, one face for reading");
-  const rules = css.split("}").map(r => r.split("{"));
-  for (const [sel, body] of rules) if (body && /gradient\(/.test(body)) assert.match(sel, /\.ruler/, "no gradient washes; only the ruler's tick marks: " + sel.trim());
+  assert.deepEqual([...fams].sort(), ["Atkinson Hyperlegible Mono", "Atkinson Hyperlegible Next", "CMU Serif"], "one reading face, its mono for data, and the PDF's face for the resume preview");
+  assert.ok(!/(linear|radial|conic)-gradient\([^)]*#[0-9a-f]{3,6}[^)]*#[0-9a-f]{3,6}/i.test(css), "no color-to-color gradient washes");
   assert.ok(!/background-clip:\s*text/.test(css), "no gradient text");
-  for (const [, r] of css.matchAll(/border-radius:\s*(\d+)px/g)) assert.ok(+r <= 7, "no pill or big rounded corners: " + r + "px");
+  assert.ok(!/backdrop-filter/.test(css), "no glass");
+  for (const [, r] of css.matchAll(/border-radius:\s*(\d+)px/g)) assert.ok(+r <= 6, "no pill or big rounded corners: " + r + "px");
   for (const [, sh] of css.matchAll(/box-shadow:\s*([^;}]+)/g)) for (const part of sh.split(/,(?![^(]*\))/)) {
     const nums = part.trim().replace(/color-mix\([^)]*\)|rgba?\([^)]*\)|var\([^)]*\)/g, "").match(/-?\d+(\.\d+)?px/g) || [];
     if (part.includes("inset") || nums.length < 3) continue;
-    assert.ok(parseFloat(nums[2]) === 0, "hard-edged shadows only, no soft blur: " + part.trim());
+    assert.ok(!(parseFloat(nums[0]) > 0 && parseFloat(nums[2]) === 0), "no hard offset shadows: " + part.trim());
   }
   assert.ok(!/#(6366f1|7c3aed|8b5cf6|a855f7|4f46e5)/i.test(css), "no purple or indigo accents");
   assert.ok(!/content:\s*"\\?(2713|2714|2013|2022|25cf|2192|✓|•|→)/.test(css), "status marks are drawn, not typed glyphs");
   assert.match(css, /prefers-reduced-motion: reduce/); assert.match(css, /forced-colors: active/);
-  assert.match(css, /:focus-visible \{ outline: 2px solid var\(--ink\); outline-offset: 2px; box-shadow: 0 0 0 6px var\(--mark\)/, "one strong focus style");
-  assert.match(css, /--mark:/); assert.match(css, /\.tape button\.is-active \.lbl \{ background: var\(--mark\)/);
-  assert.match(css, /\.sec-head h2 \{[^}]*font-variant: small-caps/, "headings set like the resume's");
-  for (const f of ["cmu-serif-500-roman", "cmu-serif-700-roman", "cmu-serif-500-italic"]) assert.ok(fs.statSync(new URL("../docs/fonts/" + f + ".woff2", import.meta.url)).size < 60000, f + " is subset");
+  assert.match(css, /:focus-visible \{ outline: 2px solid var\(--focus\)/, "one strong focus style");
+  // The three truth states differ in line form, not only color.
+  assert.match(css, /\.wit\.maybe \.wit-v \{[^}]*dashed/); assert.match(css, /\.wit\.no \.wit-v \{[^}]*line-through/);
+  assert.match(css, /\.sheet \{[^}]*var\(--face\)/, "the preview is set in the PDF's face");
+  for (const f of ["cmu-serif-500-roman", "cmu-serif-700-roman", "cmu-serif-500-italic", "atkinson-hyperlegible-mono-latin"]) assert.ok(fs.statSync(new URL("../docs/fonts/" + f + ".woff2", import.meta.url)).size < 60000, f + " is subset");
+  assert.ok(fs.existsSync(new URL("../docs/fonts/OFL-Atkinson-Hyperlegible-Mono.txt", import.meta.url)), "the mono face's license ships with it");
   const html = fs.readFileSync(new URL("../docs/index.html", import.meta.url), "utf8");
-  assert.ok(!/schibsted/i.test(html), "no second font loaded");
-  assert.match(html, /<span class="sec-path">Step 1 of 4<\/span>/, "step count kept for screen readers");
+  assert.ok(!/fonts\.googleapis|schibsted/i.test(html), "fonts are self-hosted");
+  assert.match(html, /<span class="sec-path">Step 1 of 4<\/span>/, "step count kept");
+  assert.match(html, /<header class="top">[\s\S]*<nav class="tape" aria-label="Steps">[\s\S]*<\/header>/, "the steps live in the cover bar");
+});
+
+// ---------- link addresses in the PDF ----------
+import { hrefOf } from "../docs/latex.js";
+test("link addresses keep percent-encoded names, ~home pages and #anchors, escaped for LaTeX", () => {
+  assert.equal(hrefOf({ kind: "linkedin", url: "https://linkedin.com/in/jos%C3%A9" }), "https://linkedin.com/in/jos\\%C3\\%A9");
+  assert.equal(hrefOf({ kind: "website", url: "cs.uni.edu/~jose#work" }), "https://cs.uni.edu/~jose\\#work");
+  assert.equal(hrefOf({ kind: "email", url: "a@b.co" }), "mailto:a@b.co");
+  assert.equal(hrefOf({ kind: "website", url: "x.org/}\\input{/etc/passwd" }), "https://x.org/input/etc/passwd", "nothing can close the link early");
 });

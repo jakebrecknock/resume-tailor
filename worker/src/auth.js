@@ -1,4 +1,5 @@
 import { cleanName } from "./names.js";
+import { count, today, countToday } from "./ops.js";
 // Sign-in by email code, or with Google or GitHub (OAuth 2.0 + PKCE); one-time login codes; bearer sessions.
 // One account can be reached by several methods: they are joined by verified email address.
 // Tokens are random 32-byte values; only their SHA-256 hashes are stored.
@@ -82,7 +83,7 @@ export async function finishLogin(env, url) {
     await env.DB.prepare("INSERT INTO login_codes (code_hash, user_id, expires_at) VALUES (?, ?, ?)").bind(await sha256(code), user.id, Date.now() + CODE_MS).run();
     return back("login=" + code);
   } catch (e) {
-    try { await env.DB.prepare("INSERT INTO events (day, kind, code, n) VALUES (?, 'error', 'login_failed', 1) ON CONFLICT(day, kind, code) DO UPDATE SET n = n + 1").bind(new Date().toISOString().slice(0, 10)).run(); } catch {}
+    await count(env, "error", "login_failed");
     return back("login_error=" + (e && e.message === "unverified_email" ? "unverified" : "failed"));
   }
 }
@@ -137,7 +138,14 @@ export async function currentUser(env, request) {
   return u || null;
 }
 
-export const logout = (env, user) => env.DB.prepare("DELETE FROM sessions WHERE token_hash = ?").bind(user.token_hash).run();
+// Deletes an account and everything kept for it, all or nothing (a D1 batch is one transaction).
+export const deleteAccount = (env, u) => env.DB.batch([
+  ...["user_data", "saved_resumes", "usage", "sessions", "login_codes", "identities", "reports"].map(t => env.DB.prepare("DELETE FROM " + t + " WHERE user_id = ?").bind(u.id)),
+  env.DB.prepare("DELETE FROM email_codes WHERE email = ?").bind(String(u.email || "").toLowerCase()),
+  env.DB.prepare("DELETE FROM users WHERE id = ?").bind(u.id)
+]);
+
+export const logout =(env, user) => env.DB.prepare("DELETE FROM sessions WHERE token_hash = ?").bind(user.token_hash).run();
 
 // ---------- email sign-in: a 6-digit code, sent through Resend ----------
 const EMAIL_CODE_MS = 10 * 60 * 1000, RESEND_WAIT_MS = 60 * 1000, HOUR = 3600 * 1000;
@@ -149,8 +157,6 @@ export const cleanEmail = v => {
 };
 const sixDigits = () => { const a = new Uint32Array(1); let n; do { crypto.getRandomValues(a); n = a[0]; } while (n >= 4294000000); return String(n % 1000000).padStart(6, "0"); };
 const codeHash = (email, code) => sha256("email-code:" + email + ":" + code);
-const today = () => new Date().toISOString().slice(0, 10);
-const bump = (env, kind, code) => env.DB.prepare("INSERT INTO events (day, kind, code, n) VALUES (?, ?, ?, 1) ON CONFLICT(day, kind, code) DO UPDATE SET n = n + 1").bind(today(), kind, code).run().catch(() => {});
 
 // Returns [status, body]. The reply is the same whether or not an account exists.
 export async function emailStart(env, body) {
@@ -164,8 +170,7 @@ export async function emailStart(env, body) {
   if (inWindow && row.sends >= MAX_CODES_PER_HOUR) return [429, { error: "too_many_codes" }];
   // Stay under the email service's daily allowance (Resend's free plan allows 100 a day).
   const cap = parseInt(env.EMAIL_DAILY_LIMIT || "95", 10);
-  const sent = await env.DB.prepare("SELECT n FROM events WHERE day = ? AND kind = 'email' AND code = 'sent'").bind(today()).first();
-  if (sent && sent.n >= cap) { await bump(env, "error", "email_daily_limit"); return [503, { error: "email_limit" }]; }
+  if ((await countToday(env, "email", "sent")) >= cap) { await count(env, "error", "email_daily_limit"); return [503, { error: "email_limit" }]; }
 
   const code = sixDigits();
   const r = await fetch((env.EMAIL_TEST_BASE || "https://api.resend.com") + "/emails", {
@@ -180,8 +185,8 @@ export async function emailStart(env, body) {
         "<p>It works for 10 minutes. If you didn't ask for it, you can ignore this email: nobody can sign in without the code.</p></div>"
     })
   }).catch(() => null);
-  if (!r || !r.ok) { await bump(env, "error", "email_send_failed"); return [502, { error: "email_failed" }]; }
-  await bump(env, "email", "sent");
+  if (!r || !r.ok) { await count(env, "error", "email_send_failed"); return [502, { error: "email_failed" }]; }
+  await count(env, "email", "sent");
   await env.DB.prepare(`INSERT INTO email_codes (email, code_hash, attempts, sends, window_start, created_at, expires_at) VALUES (?, ?, 0, 1, ?, ?, ?)
     ON CONFLICT(email) DO UPDATE SET code_hash = excluded.code_hash, attempts = 0, created_at = excluded.created_at, expires_at = excluded.expires_at,
       sends = CASE WHEN ? THEN email_codes.sends + 1 ELSE 1 END, window_start = CASE WHEN ? THEN email_codes.window_start ELSE excluded.window_start END`)
@@ -193,16 +198,21 @@ export async function emailVerify(env, body) {
   if (!emailLoginOn(env)) return [503, { error: "email_unavailable" }];
   const email = cleanEmail(body.email), code = String(body.code || "").replace(/\D/g, "");
   if (!email || code.length !== 6) return [400, { error: "wrong_code", left: null }];
-  const row = await env.DB.prepare("SELECT * FROM email_codes WHERE email = ?").bind(email).first();
-  if (!row || row.expires_at < Date.now()) return [400, { error: "code_expired" }];
-  if (row.attempts >= MAX_TRIES) return [400, { error: "too_many_tries" }];
+  // The try is counted before the code is compared, in one statement, so guesses sent all at once
+  // can't each see "no tries used yet".
+  const now = Date.now();
+  const row = await env.DB.prepare("UPDATE email_codes SET attempts = attempts + 1 WHERE email = ? AND attempts < ? AND expires_at >= ? AND code_hash != '' RETURNING code_hash, attempts").bind(email, MAX_TRIES, now).first();
+  if (!row) {
+    const old = await env.DB.prepare("SELECT attempts, expires_at FROM email_codes WHERE email = ?").bind(email).first();
+    return [400, { error: old && old.expires_at >= now && old.attempts >= MAX_TRIES ? "too_many_tries" : "code_expired" }];
+  }
   if (await codeHash(email, code) !== row.code_hash) {
-    await env.DB.prepare("UPDATE email_codes SET attempts = attempts + 1 WHERE email = ?").bind(email).run();
-    const left = MAX_TRIES - row.attempts - 1;
+    const left = MAX_TRIES - row.attempts;
     return [400, left > 0 ? { error: "wrong_code", left } : { error: "too_many_tries" }];
   }
-  // Spend the code but keep the hourly send count.
-  await env.DB.prepare("UPDATE email_codes SET code_hash = '', expires_at = 0 WHERE email = ?").bind(email).run();
+  // Spend the code (only once, even if the right code arrives twice at once) but keep the hourly send count.
+  const spent = await env.DB.prepare("UPDATE email_codes SET code_hash = '', expires_at = 0 WHERE email = ? AND code_hash = ?").bind(email, row.code_hash).run();
+  if (!spent.meta || !spent.meta.changes) return [400, { error: "code_expired" }];
   const user = await upsertUser(env, "email", { id: email, email, name: "" });
   return [200, { token: await newSession(env, user.id) }];
 }

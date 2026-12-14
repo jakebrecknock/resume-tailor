@@ -56,7 +56,7 @@ with sync_playwright() as p:
     # First visit: the promise, what happens next, what it won't do, and an example page instead of a blank one.
     ok("a first visit opens with what the tool does", pg.is_visible("#intro") and "strongest true resume" in pg.inner_text("#intro") and pg.is_visible("#after") and "What it won't do" in pg.inner_text("#after"))
     ok("the preview shows a labelled example with its two notes", "Example" in pg.inner_text("#sheetLabel") and pg.locator("#sheet.example mark.flag").count() >= 2 and pg.is_visible("#exKey") and "not added" in pg.inner_text("#exKey"))
-    ok("the page has a ruler across its 8.5 inches", pg.locator(".proof .ruler span").count() == 8)
+    ok("the page shows how much of one page it fills", pg.is_visible("#pageBar") and pg.inner_text("#pageBar b").endswith("%"))
     # Signed out: Claude steps ask you to sign in.
     pg.click("#pasteBox summary"); pg.fill("#paste", TEXT); pg.fill("#major", "Mechanical Engineering")
     pg.click("#read"); pg.wait_for_timeout(300)
@@ -131,7 +131,7 @@ with sync_playwright() as p:
     ok("strengthen questions shown", "make it stronger" in pg.inner_text("#gapOut").lower())
     ok("the gap report opens with a plain match count", pg.inner_text("#gapOut .match") == "Matches 1 of 1 required and 0 of 1 preferred qualifications.", pg.inner_text("#gapOut .match"))
     gtxt = pg.inner_text("#gapOut")
-    ok("things Claude wrongly called missing are moved to matched", "moved them to matched" in gtxt and "Python programming: Skills (Tools)" in gtxt and "Excel: Skills (Tools)" in gtxt, gtxt[:600])
+    ok("things Claude wrongly called missing are moved to matched", "moved them to matched" in gtxt and "Python programming" in gtxt and "Excel" in gtxt and "Skills (Tools)" in gtxt and "witnessed by" in pg.inner_text("#gapOut .wit").lower(), gtxt[:600])
     ok("only real questions are asked", pg.locator("[data-yn]").count() == 2)
     pg.click('[data-yn="0"][data-v="1"]')
     ok("saying where is optional when confirming", pg.is_enabled("#tailor"))

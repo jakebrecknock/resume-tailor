@@ -1,10 +1,18 @@
 // Running the site: the bot check, problem reports, and alerts that go to the developer only.
 // Visitors never see alerts or learn that something broke beyond a plain "try again later".
-const DAY = 24 * 3600 * 1000;
-const today = () => new Date().toISOString().slice(0, 10);
+export const DAY = 24 * 3600 * 1000;
 const dayOf = ms => new Date(ms).toISOString().slice(0, 10);
-const bump = (env, kind, code) => env.DB ? env.DB.prepare("INSERT INTO events (day, kind, code, n) VALUES (?, ?, ?, 1) ON CONFLICT(day, kind, code) DO UPDATE SET n = n + 1").bind(today(), kind, code).run().catch(() => {}) : null;
-const countToday = async (env, kind, code) => (env.DB ? ((await env.DB.prepare("SELECT n FROM events WHERE day = ? AND kind = ? AND code = ?").bind(today(), kind, code).first()) || {}).n || 0 : 0);
+export const today = () => dayOf(Date.now());
+export const monthStart = () => { const d = new Date(); return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1); };
+// Adds one to today's anonymous count. Never fails the request that triggered it.
+export async function count(env, kind, code) {
+  if (!env.DB) return;
+  try {
+    await env.DB.prepare("INSERT INTO events (day, kind, code, n) VALUES (?, ?, ?, 1) ON CONFLICT(day, kind, code) DO UPDATE SET n = n + 1")
+      .bind(today(), String(kind).slice(0, 20), String(code).slice(0, 40)).run();
+  } catch {}
+}
+export const countToday = async (env, kind, code) => (env.DB ? ((await env.DB.prepare("SELECT n FROM events WHERE day = ? AND kind = ? AND code = ?").bind(today(), kind, code).first()) || {}).n || 0 : 0);
 
 // Cloudflare Turnstile. Off until TURNSTILE_SECRET is set; then every protected request needs a fresh token.
 export const turnstileOn = env => !!(env.TURNSTILE_SECRET && env.TURNSTILE_SITE_KEY);
@@ -17,9 +25,9 @@ export async function botCheck(env, token, ip) {
   try {
     const r = await fetch(env.TURNSTILE_VERIFY_URL || "https://challenges.cloudflare.com/turnstile/v0/siteverify", { method: "POST", body: form });
     const d = await r.json();
-    if (!d.success) await bump(env, "error", "bot_check_failed");
+    if (!d.success) await count(env, "error", "bot_check_failed");
     return !!d.success;
-  } catch { await bump(env, "error", "bot_check_unavailable"); return false; }
+  } catch { await count(env, "error", "bot_check_unavailable"); return false; }
 }
 
 // Sends one email through Resend. Counts toward the same daily total as sign-in codes.
@@ -29,7 +37,7 @@ export async function sendMail(env, to, subject, text) {
     method: "POST", headers: { Authorization: "Bearer " + env.RESEND_API_KEY, "Content-Type": "application/json" },
     body: JSON.stringify({ from: env.EMAIL_FROM, to: [to], subject, text })
   }).catch(() => null);
-  if (r && r.ok) { await bump(env, "email", "sent"); return true; }
+  if (r && r.ok) { await count(env, "email", "sent"); return true; }
   return false;
 }
 // Sign-in codes come first: other emails stop well before the daily allowance runs out.
@@ -40,7 +48,7 @@ export async function alert(env, kind, subject, text) {
   if (!env.ALERT_EMAIL) return false;
   if (await countToday(env, "alert", kind)) return false;
   if (!(await roomForOtherMail(env))) return false;
-  await bump(env, "alert", kind);
+  await count(env, "alert", kind);
   return sendMail(env, env.ALERT_EMAIL, "[Resume Tailor] " + subject, text + "\n\nThe admin page has the details: " + (env.SITE_URL || "the site") + "/admin.html\n");
 }
 
@@ -70,7 +78,7 @@ export async function report(env, body, user, ip) {
   if (reply && !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(reply)) return [400, { error: "bad_email" }];
   if ((await countToday(env, "report", "received")) >= parseInt(env.REPORT_DAILY_LIMIT || "30", 10)) return [429, { error: "report_limit" }];
   await env.DB.prepare("INSERT INTO reports (created_at, user_id, message, details, reply_to) VALUES (?, ?, ?, ?, ?)").bind(Date.now(), user ? user.id : null, message, details, reply).run();
-  await bump(env, "report", "received");
+  await count(env, "report", "received");
   if (env.ALERT_EMAIL && (await roomForOtherMail(env)))
     await sendMail(env, env.ALERT_EMAIL, "[Resume Tailor] Problem report", message + "\n\n" + (details ? "Details: " + details + "\n" : "") + (reply ? "Reply to: " + reply + "\n" : "") + (user ? "Account: " + (user.email || user.id) + "\n" : "Not signed in\n"));
   return [200, { ok: true }];

@@ -2,9 +2,11 @@
 
 Build a record of what you've actually done, paste any job posting, and get an honest gap report plus the strongest true one-page resume for that job (Jake's LaTeX template, compiled to PDF). Signed-in users' records are remembered, so every resume builds on everything they've confirmed.
 
-- `docs/` is the tool's page, served by GitHub Pages at **jakebrecknock.com/resume-tailor** as its own page, styled to match jakebrecknock.com.
+- `docs/` is the tool's page, served for now by GitHub Pages at **jakebrecknock.com/resume-tailor**. It's its own product with its own look; all paths are relative, so it can move to its own host.
 - `worker/` is a Cloudflare Worker: sign-in, the remembered profile, usage limits, saved resumes, Claude streaming and PDF compiling.
 - `tests/` has unit tests and a full end-to-end test that runs against local mocks.
+
+Handoff notes, the architecture diagram and both pitch decks live in a local `handoff/` folder that isn't committed (it's in `.gitignore`). Nothing there is used by the site, the Worker or the tests.
 
 ## How it works
 
@@ -33,7 +35,7 @@ browser (docs/) ──▶ Worker ──▶ Anthropic API         (answers stream
 - **Base resume suggestions** (step 1): out of date order, no email, no name, entries without dates, dates written in mixed styles, and skills that aren't grouped.
 - The real compiled PDF's page count is checked; if it runs over, the user can trim it.
 
-**Look:** a resume being worked on, and nothing else. The site's headings are set the way Jake's LaTeX template sets a resume (Computer Modern small caps over a full-width rule, in CMU Serif, so the HTML preview also matches the PDF's face), and the masthead's name is set like the name at the top of a resume. Everything else is the plain tools of editing a draft: black ink on white paper, a yellow highlighter for the step you're on and anything that needs your eye, a red pen for what's wrong, and an inch ruler across the page so "one page" is something you can see. Atkinson Hyperlegible Next (made for low-vision readers) for everything you read and type. No decorative boxes, shadows or gradients: rules, spacing and type carry the structure, and a unit test guards against the usual generated-site tells. A first visit opens with the promise, the upload, "What happens next" and "What it won't do", and the preview shows a labelled example page (a made-up student) with two notes: what was matched and what was left off because it isn't true. Once there's a resume, that all gives way to the work. Light and dark follow the device until the person picks one; every page is checked against WCAG 2.1 AA with axe-core in both. Fonts are self-hosted under the SIL Open Font License (`docs/fonts/`; CMU Serif subset to Latin).
+**Look:** a research lab notebook for your career: every claim on a resume is signed off by where it happened. The shell is the notebook's dark green cover, with the four steps as numbered tabs; the work happens on a near-white page with a faint grid and a red margin rule; the resume preview is always white paper in the PDF's own face (CMU Serif), at the same scale on every step, with a meter showing how much of one page it fills. Truth has three states told apart by line form as well as color: a solid green "Witnessed by" line (on your record), a dashed line on yellow (might be true: your answer decides) and a struck red line (not true yet: stays off your resume). Flags, cuts and anything untrue are shown as ruled entries near the top, never tucked away. Atkinson Hyperlegible Next (made for low-vision readers) for everything you read and type; Atkinson Hyperlegible Mono only for data (keys, page numbers, counts, entry numbers). Every tailored resume on Home is a numbered entry in a grid. No gradients, glass, glows or sparkle; a unit test guards the look. A first visit opens with the promise, the upload, "What happens next" and "What it won't do", and the preview shows a labelled example page (a made-up student) with two notes. Light and dark follow the device until the person picks one; every page is checked against WCAG 2.1 AA with axe-core in both. Fonts are self-hosted under the SIL Open Font License (`docs/fonts/`). The design brief is `PRODUCT.md`.
 
 **Contact and links:** a "Contact and links" spot on step 1, Home and the result: the line under your name. Up to 5 lines, at most 3 of them links (enforced on the page and by the Worker). Email and LinkedIn are strongly suggested with one-press add buttons, never required. Links worth adding come from the posting and the major (GitHub for code roles, a portfolio for design and creative roles, a project page for hardware roles, Google Scholar or ORCID for research); a suggestion adds an empty line to fill in, never an address. Changes can be undone. `docs/contact.js`.
 
@@ -135,15 +137,17 @@ To serve the Worker at `api.jakebrecknock.com` instead of `*.workers.dev` (which
 | `REPORT_DAILY_LIMIT` | `30` | Problem reports per day, all users |
 | `ALERT_MIN_ERRORS` | `10` | The daily check emails you only from this many errors a day (and 3x the week before) |
 | Secrets | | `ANTHROPIC_API_KEY`, `RESEND_API_KEY`, `ALERT_EMAIL`, `TURNSTILE_SITE_KEY`, `TURNSTILE_SECRET`, OAuth client secrets |
-| `[[ratelimits]]` | 10/min | Per user (or IP) on Claude, PDF, sign-in exchange and email codes |
+| `COMPILE_DAILY_LIMIT` | `3000` | LaTeX compiles sent to texlive.net per day for the whole site (one PDF can take up to 4); past it, PDFs say "try again later" |
+| `[[ratelimits]]` | 10/min | Per user (or IP) on Claude, PDF, sign-in starts and exchange, and email codes |
 
 ## GitHub Actions
-- `Tests` runs the unit tests and then the whole end-to-end suite (a real browser against a local Worker and stand-ins for every outside service) on every push and pull request. The workflow file is `tests/ci/tests.yml`, copied to `.github/workflows/tests.yml`.
+- `Tests` runs the unit tests and then the whole end-to-end suite (a real browser against a local Worker and stand-ins for every outside service) on every push and pull request. The workflow file is `.github/workflows/test.yml`.
 - `Deploy Worker` applies database migrations and deploys the Worker on pushes to `main` that change it. It waits until you add repository secrets `CLOUDFLARE_API_TOKEN` (Cloudflare: My Profile > API Tokens, "Edit Cloudflare Workers" template plus D1 Edit) and `CLOUDFLARE_ACCOUNT_ID`. After that you never need to run `wrangler deploy` yourself.
 - The site itself still publishes through Pages: Deploy from a branch, `main`, `/docs` (`docs/.nojekyll` skips Jekyll so it builds faster).
 
 ## Tests
 ```sh
+node --test tests/worker.test.mjs   # the Worker on a real SQLite database: email-code tries, monthly limit and parallel calls, stale saves, account deletion, sign-in and compile limits (Node 22.13+)
 node --test tests/unit.test.mjs     # LaTeX layouts and letters, Word files, parser, rules, checks, gap double-check, compare, prompt rules and fencing, dates and order, skill groups, base, style and letter checks, spelling, match counts, alerts, reports, legal pages, link preview, account names (needs pdflatex for the compile tests)
 bash tests/e2e/run.sh               # end to end, from a clean local database (Playwright + Chromium)
 ```

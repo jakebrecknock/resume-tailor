@@ -1,8 +1,8 @@
+import { h } from "./html.js";
 import { contactUrl } from "./contact.js";
 export { contactUrl };
 // Edit a resume by hand: every field, bullet and skill, with move up/down, remove and add.
 // Works on the resume JSON in place and calls onChange(resume, structural) after each edit.
-const h = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const FIELDS = [["heading", "Name or organization"], ["subheading", "Role or degree"], ["date", "Dates"], ["location", "Location"]];
 const SECTION_KINDS = [["experience", "Experience (jobs, internships)"], ["projects", "Projects"], ["education", "Education"], ["other", "Activities, leadership or research"]];
 const blankEntry = kind => (kind === "projects" ? { heading: "", subheading: "", tools: "", date: "", bullets: [""] } : { heading: "", subheading: "", date: "", location: "", bullets: [""] });

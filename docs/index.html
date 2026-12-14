@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Resume Tailor: the strongest true resume for each job</title>
   <meta name="description" content="Build a record of what you've actually done, paste a job posting, and get an honest gap report plus the strongest true one-page resume for that job, as a PDF.">
-  <meta name="theme-color" content="#ffffff">
+  <meta name="theme-color" content="#24392e">
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="Resume Tailor">
   <meta property="og:title" content="Resume Tailor: the strongest true resume for each job">
@@ -21,7 +21,7 @@
   <meta name="twitter:image" content="https://jakebrecknock.com/resume-tailor/og.png">
   <link rel="preload" href="fonts/atkinson-hyperlegible-next-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="fonts/cmu-serif-500-roman.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 32 32%27%3E%3Crect x=%275.5%27 y=%272.5%27 width=%2721%27 height=%2727%27 fill=%27%23fff%27 stroke=%27%23111%27 stroke-width=%271.5%27/%3E%3Crect x=%279%27 y=%2711%27 width=%2714%27 height=%274%27 fill=%27%23ffe14d%27/%3E%3Cpath d=%27M10 8h12M10 13h12M10 18h12M10 22h8%27 stroke=%27%23111%27 stroke-width=%271.5%27/%3E%3C/svg%3E">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 32 32%27%3E%3Crect x=%274%27 y=%272%27 width=%2724%27 height=%2728%27 rx=%273%27 fill=%27%2324392e%27/%3E%3Cpath d=%27M9 2v28%27 stroke=%27%23e0b2ab%27 stroke-width=%271.5%27/%3E%3Cpath d=%27M13 11h10M13 16h10M13 22h7%27 stroke=%27%23eef2ea%27 stroke-width=%272%27 stroke-linecap=%27round%27/%3E%3C/svg%3E">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://cdnjs.cloudflare.com https://challenges.cloudflare.com; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob:; connect-src 'self' https://*.workers.dev https://*.jakebrecknock.com http://127.0.0.1:8787 http://localhost:8787; frame-src 'self' blob: https://challenges.cloudflare.com; worker-src 'self' blob:; base-uri 'self'; form-action 'self'">
   <link rel="stylesheet" href="styles.css">
   <script src="theme.js"></script>
@@ -31,13 +31,13 @@
 
   <header class="top">
     <h1 id="title" class="wordmark"><a href="#home" id="homeLink"><span>Resume Tailor</span></a></h1>
+    <nav class="tape" aria-label="Steps"><ol id="steps"></ol></nav>
     <p class="top-msg"><span class="led" aria-hidden="true"></span><span id="sbMsg" aria-live="polite">Ready. Start with your resume.</span></p>
     <div class="top-acts">
       <button class="top-btn" id="acctBtn" type="button" aria-haspopup="dialog">Sign in</button>
       <button class="top-btn" id="themeToggle" type="button"><span class="tt-label">Dark</span></button>
     </div>
   </header>
-  <nav class="tape" aria-label="Steps"><ol id="steps"></ol></nav>
 
   <div class="frame">
     <main>
@@ -53,12 +53,14 @@
           </section>
           <p class="hint" id="homeHint">Everything you've made and everything the tool knows about you. Anything you add here is used the next time Claude writes a resume, only where it fits the job.</p>
 
-          <section class="hsec" aria-labelledby="hResTitle">
+          <section class="hsec hres" aria-labelledby="hResTitle">
             <h3 id="hResTitle">Resumes you've tailored</h3>
             <div class="row" id="pastStatusRow" hidden><label for="pastStatus">Show</label><select id="pastStatus"></select><span class="dim small" id="pastCounts"></span></div>
             <div class="row add" id="pastFilterRow" hidden><label class="sr" for="pastFilter">Find a resume by job or company</label><input type="search" id="pastFilter" placeholder="Find by job or company" autocomplete="off"></div>
             <div id="pastList"></div>
           </section>
+
+          <section class="hsec"><div class="ct-box" id="ctBox0"></div></section>
 
           <section class="hsec" aria-labelledby="hSkTitle">
             <h3 id="hSkTitle">Your skills</h3>
@@ -198,6 +200,7 @@
 
         <aside class="proof" aria-label="Resume preview">
           <div class="proof-bar"><span class="proof-title" id="sheetLabel">Preview</span><span id="fit"></span></div>
+          <div class="pagebar" id="pageBar" aria-hidden="true">One page<i></i><b></b></div>
           <div class="proof-bed" tabindex="0" aria-label="Preview area">
             <div class="ex-key" id="exKey" hidden>
               <ol>
@@ -205,7 +208,6 @@
                 <li><b>Asked for, not added.</b> The posting also wants Tableau. Alex hasn't used it, so it stays off and the gap report suggests a way to learn it.</li>
               </ol>
             </div>
-            <div class="ruler" aria-hidden="true"><span>1</span><span>2</span><span>3</span><span>4</span><span>5</span><span>6</span><span>7</span><span>8</span></div>
             <div class="sheet" id="sheet" tabindex="0" aria-label="Resume page"></div>
             <div class="pdfv" id="pdfv" hidden></div>
           </div>

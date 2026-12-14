@@ -6,15 +6,13 @@
 // Nothing a visitor sends is logged, and job postings are never stored.
 import { cleanName } from "./names.js";
 import { SYSTEM, TASKS } from "./prompts.js";
-import { buildTex } from "../../docs/latex.js";
-import { startLogin, finishLogin, exchangeCode, currentUser, logout, providers, isAdmin, emailLoginOn, emailStart, emailVerify } from "./auth.js";
-import { count, clientEvent, adminApi } from "./admin.js";
-import { botCheck, turnstileOn, report, alert, dailyCheck } from "./ops.js";
-import { TEMPLATES, buildLetterTex, FIT_LEVELS, countPages } from "../../docs/latex.js";
+import { buildTex, TEMPLATES, buildLetterTex, FIT_LEVELS, countPages } from "../../docs/latex.js";
+import { startLogin, finishLogin, exchangeCode, currentUser, logout, providers, isAdmin, emailLoginOn, emailStart, emailVerify, deleteAccount } from "./auth.js";
+import { clientEvent, adminApi } from "./admin.js";
+import { botCheck, turnstileOn, report, alert, dailyCheck, count, countToday, DAY, monthStart } from "./ops.js";
 import { capContact } from "../../docs/contact.js";
 
 const MAX_BODY = 250_000;
-const DAY = 24 * 3600 * 1000;
 const int = (v, d) => (Number.isFinite(parseInt(v, 10)) ? parseInt(v, 10) : d);
 
 export default {
@@ -35,8 +33,15 @@ export default {
 
     if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: cors });
 
-    // Browser navigations for sign-in (no Origin header on these).
-    if (path === "/auth/login" && request.method === "GET") return env.DB ? startLogin(env, url, allowed) : new Response("Accounts aren't set up yet.", { status: 503 });
+    // Browser navigations for sign-in (no Origin header on these). Each start writes a row, so it is rate-limited per IP.
+    if (path === "/auth/login" && request.method === "GET") {
+      if (!env.DB) return new Response("Accounts aren't set up yet.", { status: 503 });
+      if (env.LIMITER && !(await env.LIMITER.limit({ key: "ip:" + (request.headers.get("CF-Connecting-IP") || "local") + ":/auth/login" })).success) {
+        await count(env, "error", "rate_limited");
+        return new Response("Too many sign-in attempts. Wait a minute and try again.", { status: 429 });
+      }
+      return startLogin(env, url, allowed);
+    }
     if (path === "/auth/callback" && request.method === "GET") return finishLogin(env, url);
 
     if (path === "/api/health") return json(200, {
@@ -94,19 +99,16 @@ export default {
       if (path === "/api/me" && request.method === "PATCH") {
         const on = body.cloudSave ? 1 : 0;
         await env.DB.prepare("UPDATE users SET cloud_save = ? WHERE id = ?").bind(on, user.id).run();
-        if (!on) { await env.DB.prepare("DELETE FROM user_data WHERE user_id = ?").bind(user.id).run(); await env.DB.prepare("DELETE FROM saved_resumes WHERE user_id = ?").bind(user.id).run(); }
+        if (!on) await clearData(env, user);
         return json(200, await describe(env, { ...user, cloud_save: on }));
       }
       if (path === "/api/me" && request.method === "DELETE") {
-        for (const t of ["user_data", "saved_resumes", "usage", "sessions", "login_codes", "identities", "reports"]) await env.DB.prepare("DELETE FROM " + t + " WHERE user_id = ?").bind(user.id).run();
-        await env.DB.prepare("DELETE FROM email_codes WHERE email = ?").bind((user.email || "").toLowerCase()).run();
-        await env.DB.prepare("DELETE FROM users WHERE id = ?").bind(user.id).run();
+        await deleteAccount(env, user);
         return json(200, { ok: true });
       }
       // "Clear my saved data": the record and every saved resume go; the account stays.
       if (path === "/api/me/data" && request.method === "DELETE") {
-        await env.DB.prepare("DELETE FROM user_data WHERE user_id = ?").bind(user.id).run();
-        await env.DB.prepare("DELETE FROM saved_resumes WHERE user_id = ?").bind(user.id).run();
+        await clearData(env, user);
         return json(200, { ok: true });
       }
       if (path === "/api/me/data" && request.method === "GET") {
@@ -121,6 +123,10 @@ export default {
         const bank = JSON.stringify((Array.isArray(body.bank) ? body.bank.slice(0, 40) : []).map(cleanEntry));
         const facts = JSON.stringify((Array.isArray(body.facts) ? body.facts.slice(0, 200) : []).map(f => ({ about: s(f && f.about, 200), fact: s(f && f.fact, 600) })));
         if (verified.length + resume.length + bank.length + facts.length > 200_000) return json(413, { error: "too_large" });
+        // A page that hasn't seen the newest saved copy (another device saved since) must load it first,
+        // so an old open tab can't overwrite newer work. "base" is the updatedAt the page last saw.
+        const cur = await env.DB.prepare("SELECT updated_at FROM user_data WHERE user_id = ?").bind(user.id).first();
+        if (cur && body.base !== undefined && Number(body.base) !== cur.updated_at) return json(409, { error: "stale", updatedAt: cur.updated_at });
         const now = Date.now();
         await env.DB.prepare("INSERT INTO user_data (user_id, verified, resume, bank, facts, updated_at) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(user_id) DO UPDATE SET verified = excluded.verified, resume = excluded.resume, bank = excluded.bank, facts = excluded.facts, updated_at = excluded.updated_at")
           .bind(user.id, verified, resume, bank, facts, now).run();
@@ -188,16 +194,19 @@ export default {
   }
 };
 
+// The record and every saved resume go; the account stays. One transaction.
+const clearData = (env, user) => env.DB.batch(["user_data", "saved_resumes"].map(t => env.DB.prepare("DELETE FROM " + t + " WHERE user_id = ?").bind(user.id)));
+
 const requireLogin = env => !!env.DB && env.REQUIRE_LOGIN !== "false";
 const countedTasks = env => (env.COUNTED_TASKS || "tailor").split(",").map(s => s.trim());
-const monthStart = () => { const d = new Date(); return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1); };
 const nextMonth = () => { const d = new Date(); return Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 1); };
 
-async function usageOf(env, user) {
+// upTo: count only rows up to this one, so calls made at once are ranked by the order they were recorded.
+async function usageOf(env, user, upTo = Number.MAX_SAFE_INTEGER) {
   const tasks = countedTasks(env);
-  const q = "SELECT COUNT(*) AS n FROM usage WHERE user_id = ? AND created_at >= ? AND task IN (" + tasks.map(() => "?").join(",") + ")";
-  const runs = (await env.DB.prepare(q).bind(user.id, monthStart(), ...tasks).first()).n;
-  const today = (await env.DB.prepare("SELECT COUNT(*) AS n FROM usage WHERE user_id = ? AND created_at >= ?").bind(user.id, Date.now() - DAY).first()).n;
+  const q = "SELECT COUNT(*) AS n FROM usage WHERE user_id = ? AND id <= ? AND created_at >= ? AND task IN (" + tasks.map(() => "?").join(",") + ")";
+  const runs = (await env.DB.prepare(q).bind(user.id, upTo, monthStart(), ...tasks).first()).n;
+  const today = (await env.DB.prepare("SELECT COUNT(*) AS n FROM usage WHERE user_id = ? AND id <= ? AND created_at >= ?").bind(user.id, upTo, Date.now() - DAY).first()).n;
   return { runs, today };
 }
 
@@ -218,18 +227,20 @@ async function claude(body, env, user, cors, json) {
   try { prompt = task.build(body.data || {}); } catch (e) { return json(400, { error: "bad_request", message: String(e.message || e) }); }
   if (!env.ANTHROPIC_API_KEY) return json(503, { error: "not_configured" });
 
+  // The call is recorded first and the limits checked after, counting it and the calls recorded before it:
+  // calls sent all at once can't each see room under the limit. A refused or failed call takes its row back out.
   let usageId = null;
+  const refund = () => usageId && env.DB.prepare("DELETE FROM usage WHERE id = ?").bind(usageId).run();
   if (user && env.DB) {
-    const { runs, today } = await usageOf(env, user);
-    if (today >= int(env.DAILY_CALL_LIMIT, 60)) { await count(env, "error", "daily_limit"); return json(429, { error: "daily_limit" }); }
-    if (user.plan !== "unlimited" && countedTasks(env).includes(body.task) && runs >= int(env.FREE_RUNS_PER_MONTH, 20)) {
-      await count(env, "error", "quota_exceeded");
-      return json(429, { error: "quota_exceeded", resetsAt: new Date(nextMonth()).toISOString() });
-    }
     const r = await env.DB.prepare("INSERT INTO usage (user_id, task, created_at) VALUES (?, ?, ?)").bind(user.id, body.task, Date.now()).run();
     usageId = r.meta && r.meta.last_row_id;
+    const { runs, today } = await usageOf(env, user, usageId);
+    if (today > int(env.DAILY_CALL_LIMIT, 60)) { await refund(); await count(env, "error", "daily_limit"); return json(429, { error: "daily_limit" }); }
+    if (user.plan !== "unlimited" && countedTasks(env).includes(body.task) && runs > int(env.FREE_RUNS_PER_MONTH, 20)) {
+      await refund(); await count(env, "error", "quota_exceeded");
+      return json(429, { error: "quota_exceeded", resetsAt: new Date(nextMonth()).toISOString() });
+    }
   }
-  const refund = () => usageId && env.DB.prepare("DELETE FROM usage WHERE id = ?").bind(usageId).run();
 
   let upstream;
   try {
@@ -295,7 +306,7 @@ function cleanResume(r) {
     sections: arr(r.sections, 12).map(x => ({
       kind: s(x && x.kind, 20), title: s(x && x.title, 80),
       rows: arr(x && x.rows, 10).map(w => ({ label: s(w && w.label, 80), items: arr(w && w.items, 60).map(i => s(i, 80)) })),
-      entries: arr(x && x.entries, 20).map(e => ({ heading: s(e && e.heading, 160), subheading: s(e && e.subheading, 200), tools: s(e && e.tools, 200), date: s(e && e.date, 60), location: s(e && e.location, 80), bullets: arr(e && e.bullets, 12).map(b => s(b, 600)) }))
+      entries: arr(x && x.entries, 20).map(e => { const { kind, ...rest } = cleanEntry(e); return rest; })
     }))
   };
 }
@@ -320,10 +331,13 @@ async function pdf(body, env, cors, json) {
   const template = TEMPLATES.some(t => t.id === body.template) ? body.template : "jake";
   const letter = body.letter && typeof body.letter === "object" ? cleanLetter(body.letter) : null;
   const date = String(body.date || "").slice(0, 40);
+  // texlive.net is a free community service: keep the whole site's compiles under a daily total.
+  if ((await countToday(env, "use", "compile")) >= int(env.COMPILE_DAILY_LIMIT, 3000)) { await count(env, "error", "compile_daily_limit"); return json(503, { error: "compile_unavailable" }); }
   let last = null;
   for (let fit = 0; fit <= FIT_LEVELS; fit++) {
     const tex = letter ? buildLetterTex(letter, r, { template, date, fit }) : buildTex(r, { template, fit });
     let out;
+    await count(env, "use", "compile");
     try { out = await compileTex(env, tex); }
     catch { await count(env, "error", "compile_unavailable"); return json(502, { error: "compile_unavailable" }); }
     if (!out.pdf) { await count(env, "error", "compile_failed"); return json(422, { error: "compile_failed", log: out.log }); }

@@ -98,7 +98,9 @@ const hrefOf = c => {
   if (!u) return "";
   if (c.kind === "email" && !/^mailto:/i.test(u)) u = "mailto:" + u.replace(/^mailto:/i, "");
   if (!/^(https?:\/\/|mailto:)/i.test(u)) u = "https://" + u.replace(/^\/+/, "");
-  return u.replace(/[^A-Za-z0-9:\/._\-@+?=]/g, "");
+  // Keep the characters real addresses use (percent-encoded names, ~home pages, #anchors, query strings);
+  // %, # and & are escaped for LaTeX, everything else that could break out of \href is dropped.
+  return u.replace(/[^A-Za-z0-9:\/._\-@+?=~%#&]/g, "").replace(/[%#&]/g, "\\$&");
 };
 // Templates the person can pick at the end. Jake's is the default. "sans" and "charter" are Jake's
 // layout with another typeface; "banking" is moderncv's banking style (Xavier Danaux, LaTeX Project

@@ -1,0 +1,127 @@
+// The Worker's limits and deletes, run against a real SQLite database with the real migrations.
+// node:sqlite stands in for D1; every call yields like D1 does, so requests sent at once interleave.
+import test from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import { DatabaseSync } from "node:sqlite";
+import worker from "../worker/src/index.js";
+import { emailVerify, sha256, deleteAccount } from "../worker/src/auth.js";
+
+function d1() {
+  const db = new DatabaseSync(":memory:");
+  const dir = new URL("../worker/migrations/", import.meta.url);
+  for (const f of fs.readdirSync(dir).sort()) db.exec(fs.readFileSync(new URL(f, dir), "utf8"));
+  const tick = () => new Promise(r => setTimeout(r, 0));
+  const stmt = (sql, args = []) => ({
+    bind: (...a) => stmt(sql, a),
+    _run: () => { const r = db.prepare(sql).run(...args); return { meta: { changes: Number(r.changes), last_row_id: Number(r.lastInsertRowid) } }; },
+    async first() { await tick(); return db.prepare(sql).get(...args) ?? null; },
+    async all() { await tick(); return { results: db.prepare(sql).all(...args) }; },
+    async run() { await tick(); return this._run(); }
+  });
+  return {
+    raw: db,
+    prepare: sql => stmt(sql),
+    async batch(list) { await tick(); db.exec("BEGIN"); try { const out = list.map(s => s._run()); db.exec("COMMIT"); return out; } catch (e) { db.exec("ROLLBACK"); throw e; } }
+  };
+}
+
+const ORIGIN = "https://jakebrecknock.com";
+async function signedIn(DB, { plan = "free", name = "Alex" } = {}) {
+  const id = crypto.randomUUID(), token = "t".repeat(20) + id.replace(/-/g, "");
+  DB.raw.prepare("INSERT INTO users (id, provider, provider_id, email, name, plan, cloud_save, created_at, last_seen) VALUES (?, 'email', ?, ?, ?, ?, 1, 0, 0)").run(id, id, id + "@example.com", name, plan);
+  DB.raw.prepare("INSERT INTO sessions (token_hash, user_id, created_at, expires_at) VALUES (?, ?, 0, ?)").run(await sha256(token), id, Date.now() + 1e9);
+  return { id, email: id + "@example.com", token };
+}
+const call = (env, path, { method = "GET", token, body } = {}) => worker.fetch(new Request("https://api.test" + path, {
+  method, headers: { Origin: ORIGIN, "Content-Type": "application/json", ...(token ? { Authorization: "Bearer " + token } : {}) }, body: body ? JSON.stringify(body) : undefined
+}), env);
+const baseEnv = DB => ({ DB, ALLOWED_ORIGINS: ORIGIN, ANTHROPIC_API_KEY: "k", FREE_RUNS_PER_MONTH: "3", DAILY_CALL_LIMIT: "60", RESEND_API_KEY: "r", EMAIL_FROM: "a@b.c" });
+
+test("email codes: guesses sent all at once still get only five tries, and the right code is then refused", async () => {
+  const DB = d1(), env = baseEnv(DB), email = "pat@example.com", code = "123456", now = Date.now();
+  const hash = await sha256("email-code:" + email + ":" + code);
+  DB.raw.prepare("INSERT INTO email_codes (email, code_hash, attempts, sends, window_start, created_at, expires_at) VALUES (?, ?, 0, 1, ?, ?, ?)").run(email, hash, now, now, now + 600000);
+  const wrong = Array.from({ length: 40 }, (_, i) => String(200000 + i));
+  const out = await Promise.all(wrong.map(c => emailVerify(env, { email, code: c })));
+  assert.ok(out.every(([st]) => st === 400));
+  assert.equal(DB.raw.prepare("SELECT attempts FROM email_codes WHERE email = ?").get(email).attempts, 5, "only five guesses were compared");
+  const [st, b] = await emailVerify(env, { email, code });
+  assert.equal(st, 400); assert.equal(b.error, "too_many_tries");
+});
+
+test("email codes: the right code signs in once, even if it arrives twice at once", async () => {
+  const DB = d1(), env = baseEnv(DB), email = "sam@example.com", code = "654321", now = Date.now();
+  DB.raw.prepare("INSERT INTO email_codes (email, code_hash, attempts, sends, window_start, created_at, expires_at) VALUES (?, ?, 0, 1, ?, ?, ?)").run(email, await sha256("email-code:" + email + ":" + code), now, now, now + 600000);
+  const out = await Promise.all([emailVerify(env, { email, code }), emailVerify(env, { email, code })]);
+  assert.equal(out.filter(([st]) => st === 200).length, 1);
+  assert.equal(DB.raw.prepare("SELECT COUNT(*) AS n FROM sessions").get().n, 1);
+});
+
+test("the monthly limit holds when tailor calls are sent all at once", async () => {
+  const DB = d1(), env = baseEnv(DB), u = await signedIn(DB), realFetch = globalThis.fetch;
+  globalThis.fetch = async () => new Response("data: {}\n\n", { status: 200, headers: { "Content-Type": "text/event-stream" } });
+  try {
+    const res = await Promise.all(Array.from({ length: 10 }, () => call(env, "/api/claude", { method: "POST", token: u.token, body: { task: "tailor", data: { resume: { name: "A", sections: [] }, job: "Engineer", verified: [], bank: [], facts: [], answers: [] } } })));
+    const st = res.map(r => r.status);
+    assert.equal(st.filter(s => s === 200).length, 3, "three of three free runs: " + st);
+    assert.equal(st.filter(s => s === 429).length, 7);
+    assert.equal(DB.raw.prepare("SELECT COUNT(*) AS n FROM usage WHERE user_id = ?").get(u.id).n, 3, "refused calls don't stay counted");
+  } finally { globalThis.fetch = realFetch; }
+});
+
+test("saving the record from an out-of-date page is refused, so another device's work isn't overwritten", async () => {
+  const DB = d1(), env = baseEnv(DB), u = await signedIn(DB);
+  const put = (base, skill) => call(env, "/api/me/data", { method: "PUT", token: u.token, body: { base, verified: [{ skill, where: "" }], bank: [], facts: [], resume: null } });
+  const first = await (await put(0, "Python")).json();
+  assert.ok(first.ok, "the first save needs no base");
+  const laptop = await (await put(first.updatedAt, "SolidWorks")).json();
+  assert.ok(laptop.ok);
+  const phone = await put(first.updatedAt, "Excel");
+  assert.equal(phone.status, 409, "the phone hadn't seen the laptop's save");
+  const saved = await (await call(env, "/api/me/data", { token: u.token })).json();
+  assert.deepEqual(saved.verified.map(v => v.skill), ["SolidWorks"]);
+});
+
+test("deleting an account removes every row kept for it, in one transaction", async () => {
+  const DB = d1(), env = baseEnv(DB), u = await signedIn(DB), other = await signedIn(DB);
+  for (const x of [u, other]) {
+    DB.raw.prepare("INSERT INTO user_data (user_id, verified, resume, bank, facts, updated_at) VALUES (?, '[]', 'null', '[]', '[]', 1)").run(x.id);
+    DB.raw.prepare("INSERT INTO saved_resumes (user_id, id, data, created_at, updated_at) VALUES (?, 'r1abcd', '{}', 1, 1)").run(x.id);
+    DB.raw.prepare("INSERT INTO usage (user_id, task, created_at) VALUES (?, 'tailor', 1)").run(x.id);
+    DB.raw.prepare("INSERT INTO reports (created_at, user_id, message, details, reply_to) VALUES (1, ?, 'something broke here', '', '')").run(x.id);
+    DB.raw.prepare("INSERT INTO email_codes (email, code_hash, attempts, sends, window_start, created_at, expires_at) VALUES (?, 'h', 0, 1, 1, 1, 1)").run(x.email);
+  }
+  assert.equal((await call(env, "/api/me", { method: "DELETE", token: u.token })).status, 200);
+  for (const t of ["user_data", "saved_resumes", "usage", "sessions", "reports"]) {
+    assert.equal(DB.raw.prepare("SELECT COUNT(*) AS n FROM " + t + " WHERE user_id = ?").get(u.id).n, 0, t + " emptied");
+    assert.equal(DB.raw.prepare("SELECT COUNT(*) AS n FROM " + t + " WHERE user_id = ?").get(other.id).n, 1, "the other person's " + t + " kept");
+  }
+  assert.equal(DB.raw.prepare("SELECT COUNT(*) AS n FROM email_codes WHERE email = ?").get(u.email).n, 0);
+  assert.equal(DB.raw.prepare("SELECT COUNT(*) AS n FROM users WHERE id = ?").get(u.id).n, 0);
+  // All or nothing: a failing statement leaves everything in place.
+  const bad = { ...DB, prepare: sql => (/FROM users/.test(sql) ? DB.prepare("DELETE FROM no_such_table") : DB.prepare(sql)) };
+  await assert.rejects(deleteAccount({ DB: bad }, other));
+  assert.equal(DB.raw.prepare("SELECT COUNT(*) AS n FROM saved_resumes WHERE user_id = ?").get(other.id).n, 1, "nothing deleted when one step fails");
+});
+
+test("sign-in starts are rate-limited per address, since each one writes a row", async () => {
+  const DB = d1(); let n = 0;
+  const env = { ...baseEnv(DB), GOOGLE_CLIENT_ID: "g", GOOGLE_CLIENT_SECRET: "s", LIMITER: { limit: async () => ({ success: ++n <= 2 }) } };
+  const go = () => worker.fetch(new Request("https://api.test/auth/login?provider=google&return=" + encodeURIComponent(ORIGIN + "/resume-tailor/")), env);
+  assert.equal((await go()).status, 302); assert.equal((await go()).status, 302);
+  assert.equal((await go()).status, 429);
+  assert.equal(DB.raw.prepare("SELECT COUNT(*) AS n FROM oauth_states").get().n, 2);
+});
+
+test("PDF compiles stop at the site's daily total, to stay fair to texlive.net", async () => {
+  const DB = d1(), u = await signedIn(DB), env = { ...baseEnv(DB), COMPILE_DAILY_LIMIT: "1" }, realFetch = globalThis.fetch;
+  let compiles = 0;
+  globalThis.fetch = async () => { compiles++; return new Response("log", { status: 200, headers: { "Content-Type": "text/plain" } }); };
+  try {
+    const body = { resume: { name: "A", contact: [], sections: [] } };
+    assert.equal((await call(env, "/api/pdf", { method: "POST", token: u.token, body })).status, 422);
+    assert.equal((await call(env, "/api/pdf", { method: "POST", token: u.token, body })).status, 503);
+    assert.equal(compiles, 1);
+  } finally { globalThis.fetch = realFetch; }
+});
