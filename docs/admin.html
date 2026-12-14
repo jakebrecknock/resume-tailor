@@ -5,9 +5,9 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Admin | Resume Tailor</title>
   <meta name="robots" content="noindex">
-  <meta name="theme-color" content="#24392e">
+  <meta name="theme-color" content="#f5f4f6">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:; connect-src 'self' https://*.workers.dev https://*.jakebrecknock.com http://127.0.0.1:8787 http://localhost:8787; base-uri 'self'; form-action 'self'">
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 32 32%27%3E%3Crect x=%274%27 y=%272%27 width=%2724%27 height=%2728%27 rx=%273%27 fill=%27%2324392e%27/%3E%3Cpath d=%27M9 2v28%27 stroke=%27%23e0b2ab%27 stroke-width=%271.5%27/%3E%3Cpath d=%27M13 11h10M13 16h10M13 22h7%27 stroke=%27%23eef2ea%27 stroke-width=%272%27 stroke-linecap=%27round%27/%3E%3C/svg%3E">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 32 32%27%3E%3Crect width=%2732%27 height=%2732%27 fill=%27%2316181a%27/%3E%3Ccircle cx=%2716%27 cy=%2716%27 r=%276.5%27 fill=%27none%27 stroke=%27%23f5f4f6%27 stroke-width=%272%27/%3E%3Cpath d=%27M16 5v22M5 16h22%27 stroke=%27%23f5f4f6%27 stroke-width=%272%27/%3E%3C/svg%3E">
   <link rel="stylesheet" href="styles.css">
   <script src="theme.js"></script>
 </head>
@@ -23,6 +23,9 @@
 
     <section id="overview" hidden>
       <div class="tiles" id="tiles"></div>
+      <h2>Claude spend this month</h2>
+      <p class="dim small">From the token counts Claude reports at the end of each answer, at the prices set in the Worker (PRICE_IN and PRICE_OUT, dollars per million tokens; defaults are Claude Sonnet 5.5's $2 and $10). Thinking counts as output. Calls made before this was added, and answers someone stopped early, show $0. The Anthropic Console's Usage page is the bill itself.</p>
+      <div class="scroll"><table class="tbl" id="spend"></table></div>
       <h2>Errors and use, last 14 days</h2>
       <p class="dim small">Anonymous daily counts. "use" is successful Claude steps and PDFs; "error" is server-side failures; "client" is failures reported by people's browsers.</p>
       <div class="scroll"><table class="tbl" id="events"></table></div>

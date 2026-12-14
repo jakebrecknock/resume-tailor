@@ -18,6 +18,8 @@ export async function adminApi(env, user, path, method, body, url, json) {
       runsThisMonth: await one("SELECT COUNT(*) AS n FROM usage WHERE task = 'tailor' AND created_at >= ?", monthStart()),
       claudeCallsThisMonth: await one("SELECT COUNT(*) AS n FROM usage WHERE created_at >= ?", monthStart()),
       savedResumes: await one("SELECT COUNT(*) AS n FROM saved_resumes"),
+      // Claude spend this month by step, from the usage Claude reported for each call.
+      spend: (await env.DB.prepare("SELECT task, COUNT(*) AS calls, SUM(in_tokens) AS input, SUM(out_tokens) AS output, SUM(cost_micro) AS cost FROM usage WHERE created_at >= ? GROUP BY task ORDER BY cost DESC").bind(monthStart()).all()).results || [],
       events: (await env.DB.prepare("SELECT day, kind, code, n FROM events WHERE day >= ? ORDER BY day DESC, kind, n DESC").bind(new Date(now - 14 * DAY).toISOString().slice(0, 10)).all()).results || []
     });
   }

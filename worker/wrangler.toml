@@ -6,6 +6,10 @@ compatibility_date = "2026-11-01"
 # Sites allowed to call this API and to receive sign-ins (comma separated, no trailing slash).
 ALLOWED_ORIGINS = "https://jakebrecknock.com,https://www.jakebrecknock.com,https://jakebrecknock.github.io"
 MODEL = "claude-sonnet-5-5"
+# This model's prices in dollars per million tokens, for the admin page's cost figures. Change them with MODEL.
+PRICE_IN = "2"
+PRICE_OUT = "10"
+PRICE_CACHE_READ = "0.1"
 COMPILE_URL = "https://texlive.net/cgi-bin/latexcgi"
 # Accounts and limits
 REQUIRE_LOGIN = "true"          # Claude and PDF need a signed-in user

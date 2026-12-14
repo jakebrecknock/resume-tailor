@@ -375,28 +375,23 @@ function sheetHTML(r, marks) {
   }
   return o;
 }
-// The meter above the page: how much of one page the resume fills, estimated from the fitter's line budget.
-function setPageBar(r) {
-  const bar = $("pageBar"); if (!bar) return;
-  const frac = r ? estLines(r) / BUDGET : 0;
-  bar.style.setProperty("--fill", Math.min(1, frac).toFixed(3));
-  bar.classList.toggle("over", frac > 1);
-  bar.querySelector("b").textContent = r ? (frac > 1 ? "Over by " + Math.round((frac - 1) * 100) + "%" : Math.round(frac * 100) + "%") : "";
-}
+// The line above the page. It speaks up only when the resume is estimated to run past one page.
+function setFit(text, over) { $("fit").textContent = text; $("fit").classList.toggle("over", !!over); }
 function showView(which) { $("sheet").hidden = which !== "sheet"; $("pdfv").hidden = which !== "pdf"; if (which === "pdf") $("exKey").hidden = true; }
 function showSheet(r, label, live, marks) {
   showView("sheet");
   // Before there's a resume, the page shows a made-up example of what you'll get, with its two notes.
   const example = !r && !live;
   $("exKey").hidden = !example; $("sheet").classList.toggle("example", example);
-  if (example) { $("sheet").innerHTML = sheetHTML(EXAMPLE, EXAMPLE_MARKS); $("sheetLabel").textContent = "Example: a tailored resume"; $("fit").textContent = "One page."; setPageBar(EXAMPLE); return; }
-  $("sheet").innerHTML = sheetHTML(r, marks); setPageBar(r);
+  if (example) { $("sheet").innerHTML = sheetHTML(EXAMPLE, EXAMPLE_MARKS); $("sheetLabel").textContent = "Example: a tailored resume"; setFit(""); return; }
+  $("sheet").innerHTML = sheetHTML(r, marks);
   $("sheet").classList.toggle("live", !!live);
   if (!live && $("sheetLabel").textContent !== (label || "Preview")) $("sheet").scrollTop = 0;
   $("sheetLabel").textContent = label || "Preview";
-  if (live) { $("fit").textContent = "Filling in as Claude writes..."; const sh = $("sheet"); sh.scrollTop = sh.scrollHeight; return; }
-  if (marks && marks.length) { $("fit").textContent = "Highlighted: words to check."; return; }
-  $("fit").textContent = r ? (estLines(r) <= BUDGET ? "Estimated to fit on one page." : "Estimated to run past one page.") : "";
+  if (live) { setFit("Filling in as Claude writes..."); const sh = $("sheet"); sh.scrollTop = sh.scrollHeight; return; }
+  if (marks && marks.length) { setFit("Highlighted: words to check."); return; }
+  const over = r ? Math.ceil(estLines(r) - BUDGET) : 0;
+  setFit(over > 0 ? "About " + over + " line" + (over > 1 ? "s" : "") + " over one page" : "", over > 0);
 }
 function livePreview(pick, label) {
   let last = 0, timer = null, latest = "";
@@ -439,7 +434,7 @@ async function showPdf(blob, label) {
   }
   showView("pdf"); $("sheet").classList.remove("live");
   $("sheetLabel").textContent = label;
-  $("fit").textContent = doc.numPages === 1 ? "Compiled PDF: fits on one page." : "Compiled PDF: " + doc.numPages + " pages. Use Trim to one page.";
+  setFit(doc.numPages === 1 ? "PDF, one page" : "PDF runs to " + doc.numPages + " pages. Use Trim to one page.", doc.numPages > 1);
   return doc.numPages;
 }
 const saveBlob = (blob, name) => { const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); };
@@ -452,6 +447,8 @@ function go(n, opt = {}) {
   if (!canGo(n)) return;
   const moved = S.step !== n;
   S.step = n; save(false);
+  // The top bar speaks for the step you're on, not a step you left.
+  if (moved) { const st = $("s" + n); setMsg(st ? st.textContent : "", !!st && st.classList.contains("err")); }
   if (!opt.fromHistory && !/^#login/.test(location.hash)) {
     const hash = n === 0 ? "#home" : "#step-" + n;
     try { if (moved && !opt.replace) history.pushState({ step: n }, "", hash); else history.replaceState({ step: n }, "", hash); } catch {}
@@ -493,12 +490,12 @@ let entryNo = new Map();
 function pastRow(it) {
   const id = h(it.id), name = h(pastName(it)), status = it.status || "saved";
   const meta = ["Made " + when(it.at) + (it.updated && it.updated - it.at > 60000 ? ", edited " + when(it.updated) : ""), matchText(it.match), it.cover ? "Cover letter written" : ""].filter(Boolean).join(". ");
-  return '<li class="past-row" data-id="' + id + '"><span class="past-no">No. ' + String(entryNo.get(it.id) || 0).padStart(3, "0") + '</span><div class="past-main"><b>' + name + "</b>" + (pastCompany(it) ? '<span class="dim"> at ' + h(pastCompany(it)) + "</span>" : "") + '<div class="dim small">' + h(meta) + ".</div>" +
+  return '<li class="past-row" data-id="' + id + '"><span class="past-no">' + String(entryNo.get(it.id) || 0).padStart(3, "0") + '</span><div class="past-main"><b>' + name + "</b>" + (pastCompany(it) ? '<span class="dim"> at ' + h(pastCompany(it)) + "</span>" : "") + '<div class="dim small">' + h(meta) + ".</div>" +
     '<div class="track"><label class="sr" for="st-' + id + '">Where the application for ' + name + ' stands</label><select id="st-' + id + '" data-status="' + id + '" class="st-' + status + '">' + STATUS.map(([k, lab]) => '<option value="' + k + '"' + (k === status ? " selected" : "") + ">" + lab + "</option>").join("") + "</select>" +
     (status !== "saved" ? '<label class="track-date">Applied on <input type="date" data-applied="' + id + '" value="' + h(it.appliedOn || "") + '"></label>' : "") + "</div>" +
     '<details class="track-note"' + (it.note ? " open" : "") + '><summary>' + (it.note ? "Note" : "Add a note") + '</summary><label class="sr" for="nt-' + id + '">Note about ' + name + '</label><textarea id="nt-' + id + '" rows="2" maxlength="500" data-note="' + id + '" placeholder="e.g. Recruiter: Sam Lee. Interview on the 14th.">' + h(it.note || "") + "</textarea></details>" +
     '<form class="ren-form" data-renform="' + id + '" hidden><label class="sr" for="ren-' + id + '">New name for this resume</label><div class="email-row"><input type="text" id="ren-' + id + '" maxlength="120" value="' + h(pastName(it) + (pastCompany(it) ? " at " + pastCompany(it) : "")) + '"><button class="btn" type="submit">Save</button></div></form></div>' +
-    '<div class="past-acts"><button class="btn" type="button" data-open="' + id + '">Open</button><button class="btn" type="button" data-tex="' + id + '">Download .tex</button><button class="linkish" type="button" data-ren="' + id + '" aria-label="Rename ' + name + '">Rename</button><button class="linkish danger" type="button" data-del="' + id + '">Delete</button></div></li>';
+    '<div class="past-acts"><button class="btn" type="button" data-open="' + id + '" aria-label="Open ' + name + '">Open</button><button class="linkish" type="button" data-tex="' + id + '">.tex</button><button class="linkish" type="button" data-ren="' + id + '" aria-label="Rename ' + name + '">Rename</button><button class="linkish danger" type="button" data-del="' + id + '">Delete</button></div></li>';
 }
 // Tracker changes save at once and follow the person to other devices.
 let notePush = null;
@@ -549,16 +546,17 @@ function renderHome() {
   // What to do next, depending on how far the person has got.
   const acts = [];
   if (!S.resume) acts.push('<button class="btn btn-solid" type="button" data-home-go="1">Start with your resume</button>');
-  else acts.push('<button class="btn btn-solid" type="button" data-home-go="' + (S.verified.length ? 3 : 2) + '">Tailor it for a new job</button><button class="btn" type="button" data-home-general>Build a general resume</button>');
+  else acts.push('<button class="btn" type="button" data-home-general>General resume</button><button class="btn btn-solid" type="button" data-home-go="' + (S.verified.length ? 3 : 2) + '">Tailor for a new job</button>');
   $("homeActions").innerHTML = acts.join("");
-  $("homeHint").textContent = S.resume ? "Everything you've made and everything the tool knows about you. Anything you add here is used the next time Claude writes a resume, only where it fits the job." : "Start by reading your resume. After that, this page keeps your resumes, skills and experience in one place.";
+  $("homeHint").hidden = !!S.resume;
+  $("homeHint").textContent = "Start by reading your resume. After that, this page keeps every resume you tailor, where each application stands, and your whole record.";
 
   $("grp0Row").hidden = !S.resume;
   // Your base resume comes first: everything else is built from it.
   if (S.resume) {
     $("hBase").innerHTML = '<div class="base"><div class="base-thumb" aria-hidden="true"><div class="sheet">' + sheetHTML(S.resume) + '</div></div><div class="base-info"><b class="base-name">' + h(S.resume.name || "Your resume") + '</b>' +
       '<p class="dim small">Every tailored resume starts from this one. Nothing that isn\'t here or in your record gets added.</p>' +
-      '<div class="row"><button class="btn" type="button" data-home-go="1">Edit base resume</button><button class="btn" type="button" id="basePdfHome">Download PDF</button><button class="linkish" type="button" id="baseTexHome">Download .tex</button></div>' +
+      '<div class="row"><button class="btn" type="button" data-home-go="1">Edit</button><button class="btn" type="button" id="basePdfHome">Download PDF</button><button class="linkish" type="button" id="baseTexHome">.tex</button></div>' +
       '<div class="row undo-row"><button class="btn" id="undo0" type="button" data-undo="-1">Undo</button><button class="btn" id="redo0" type="button" data-undo="1">Redo</button></div></div></div>';
     $("basePdfHome").onclick = () => { tidy(S.resume); pdfButton($("basePdfHome"), S.resume, $("s0"), "Your base resume (PDF)"); };
     mountContact("0");
@@ -577,8 +575,12 @@ function renderHome() {
   sel.value = keep;
   const q = hist.length < 4 ? "" : $("pastFilter").value.trim().toLowerCase(), st = hist.length < 2 ? "all" : sel.value;
   const shown = hist.filter(it => (st === "all" || (it.status || "saved") === st) && (!q || [pastName(it), it.company, it.role, it.jobLine, it.note].join(" ").toLowerCase().includes(q)));
-  $("pastList").innerHTML = hist.length ? (shown.length ? '<ul class="past">' + shown.map(it => pastRow(it)).join("") + "</ul>" : '<p class="dim small">No saved resume matches that.</p>')
-    : '<p class="dim small">' + (S.resume ? "None yet. Each resume you tailor is saved here under its job and company, with a place to track the application." : "Resumes you tailor will be saved here under their job and company.") + "</p>";
+  $("pastList").innerHTML = hist.length ? (shown.length ? '<ul class="past">' + shown.map(it => pastRow(it)).join("") + "</ul>" : '<p class="empty-note">No saved resume matches that.</p>')
+    : '<p class="empty-note">' + (S.resume ? "No applications yet. Each resume you tailor is filed here under its job and company, with where the application stands." : "Resumes you tailor will be filed here under their job and company.") + "</p>";
+  // One line that says where things stand: applications by status, and this month's free resumes.
+  const sum = hist.length ? [hist.length + " application" + (hist.length > 1 ? "s" : ""), ...STATUS.filter(([k]) => k !== "saved" && counts[k]).map(([k, lab]) => counts[k] + " " + lab.toLowerCase())] : [];
+  if (me && me.usage && me.usage.limit) { const left = Math.max(0, me.usage.limit - me.usage.used); sum.push(left + " of " + me.usage.limit + " free tailored resumes left this month"); }
+  $("homeSum").textContent = sum.join(" · ");
 
   // Where the saved data lives, next to the button that clears it
   $("dataHint").textContent = me && me.user.cloudSave ? "Your base resume, record and tailored resumes are kept in this browser and on your account, so they follow you to other devices. Clearing removes them from both; your account stays." : me ? "Your base resume, record and tailored resumes are kept in this browser only (Remember my profile is off). Clearing removes them." : "Your base resume, record and tailored resumes are kept in this browser only. Clearing removes them.";
@@ -586,18 +588,18 @@ function renderHome() {
   // Skills: the ones on the resume, then the ones you added (editable)
   const onRes = resumeSkills(), onSet = new Set(onRes.map(x => String(x).trim()));
   const added = Object.entries(S.checks).filter(([k, c]) => c.on && !onSet.has(k));
-  $("hSkills").innerHTML = (onRes.length ? '<p class="small dim" style="margin:0 0 6px">On your resume</p><ul class="chips-ui">' + onRes.map(x => "<li>" + h(x) + "</li>").join("") + "</ul>" : "") +
-    '<p class="small dim" style="margin:14px 0 6px">Added by you' + (added.length ? "" : ": none yet") + "</p>" +
+  $("hSkills").innerHTML = (onRes.length ? '<p class="sub-k">On your resume</p><ul class="chips-ui">' + onRes.map(x => "<li>" + h(x) + "</li>").join("") + "</ul>" : "") +
+    '<p class="sub-k">Added by you' + (added.length ? "" : ": none yet") + "</p>" +
     (added.length ? '<ul class="hlist">' + added.map(([k, c]) => '<li class="hrow"><b>' + h(k) + '</b><label class="sr" for="hw-' + h(k) + '">Where you used ' + h(k) + '</label><input type="text" id="hw-' + h(k) + '" data-hwhere="' + h(k) + '" value="' + h(c.ev || "") + '" placeholder="Optional: where"><button class="linkish danger" type="button" data-hskdel="' + h(k) + '" aria-label="Remove ' + h(k) + '">Remove</button></li>').join("") + "</ul>" : "");
 
   // Experience: entries on the resume (read-only here), then experience you added
   let ex = "";
   for (const sec of (S.resume && S.resume.sections) || []) {
     if (sec.kind === "skills" || !(sec.entries || []).length) continue;
-    ex += '<p class="small dim" style="margin:12px 0 4px">' + h(sec.title) + " (on your resume)</p><ul class=\"hlist\">" + sec.entries.map(e => '<li class="hrow ro"><b>' + h(e.heading) + "</b>" + (e.subheading ? '<span class="dim">' + h(e.subheading) + "</span>" : "") + '<span class="dim small">' + h(e.date || "") + "</span></li>").join("") + "</ul>";
+    ex += '<p class="sub-k">' + h(sec.title) + " (on your resume)</p><ul class=\"hlist\">" + sec.entries.map(e => '<li class="hrow ro"><b>' + h(e.heading) + "</b>" + (e.subheading ? '<span class="dim">' + h(e.subheading) + "</span>" : "") + '<span class="dim small">' + h(e.date || "") + "</span></li>").join("") + "</ul>";
   }
   const KINDS = { experience: "Job or internship", projects: "Project", other: "Club, activity or research" };
-  ex += '<p class="small dim" style="margin:14px 0 4px">Added by you' + (S.bank.length ? "" : ": none yet") + "</p>" + (S.bank.length ? '<ul class="hlist">' + S.bank.map((e, i) => '<li class="hrow bank-row"><div><b>' + h(e.heading) + "</b>" + (e.subheading ? '<span class="dim">, ' + h(e.subheading) + "</span>" : "") + '<div class="dim small">' + h([KINDS[e.kind], e.date, e.tools].filter(Boolean).join("; ")) + "</div>" + (e.bullets.length ? "<ul>" + e.bullets.map(b => "<li>" + h(b) + "</li>").join("") + "</ul>" : "") + '</div><button class="linkish danger" type="button" data-hbankdel="' + i + '" aria-label="Remove ' + h(e.heading) + '">Remove</button></li>').join("") + "</ul>" : "");
+  ex += '<p class="sub-k">Added by you' + (S.bank.length ? "" : ": none yet") + "</p>" + (S.bank.length ? '<ul class="hlist">' + S.bank.map((e, i) => '<li class="hrow bank-row"><div><b>' + h(e.heading) + "</b>" + (e.subheading ? '<span class="dim">, ' + h(e.subheading) + "</span>" : "") + '<div class="dim small">' + h([KINDS[e.kind], e.date, e.tools].filter(Boolean).join("; ")) + "</div>" + (e.bullets.length ? "<ul>" + e.bullets.map(b => "<li>" + h(b) + "</li>").join("") + "</ul>" : "") + '</div><button class="linkish danger" type="button" data-hbankdel="' + i + '" aria-label="Remove ' + h(e.heading) + '">Remove</button></li>').join("") + "</ul>" : "");
   $("hExp").innerHTML = S.resume || S.bank.length ? ex : '<p class="dim small">Read your resume first; its entries show up here.</p>';
 
   // Confirmed details
@@ -716,7 +718,8 @@ $("read").addEventListener("click", async () => {
   S.resume = r; S.result = null; S.gap = null; noteBase("reading your resume"); save(true); renderUndo();
   const f = checkExtraction(text, r);
   $("s1").textContent = f.length ? "Done, but " + f.length + " thing" + (f.length > 1 ? "s" : "") + " didn't match your original. Check them below." : "Done. Every fact matched your original. Give the preview a quick look anyway.";
-  $("fixBox").hidden = false; go(1);
+  $("fixBox").hidden = false; $("pasteBox").open = false; go(1);
+  $("readyBox").scrollIntoView({ block: "center", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
 });
 $("fixBtn").addEventListener("click", async () => {
   const note = $("fix").value.trim(); if (!note || !S.resume) return;
@@ -959,9 +962,9 @@ function renderGap() {
   const mt = matchText(matchSummary(g, { yes: yesNow, resume: S.resume, bank: S.bank, verified: S.verified, facts: S.facts }));
   $("gapOut").innerHTML = (g.role || g.company ? "<p><b>" + h([g.role, g.company].filter(Boolean).join(" at ")) + "</b></p>" : "") + (mt ? '<p class="match">' + h(mt) + ".</p>" : "") + ((g.not_true || []).length ? '<span class="tally-no">' + g.not_true.length + " not true yet: stays off</span>" : "") +
     (qs ? '<section class="gsec gsec-ask"><h3><span class="dot maybe" aria-hidden="true"></span><span>Answer these first</span> <span class="tag req">Required</span></h3><p class="dim small">Say yes only if it\'s true. A no keeps it off your resume.</p>' + qs + "</section>" : "") +
-    '<section class="gsec"><h3><span class="dot miss" aria-hidden="true"></span>Missing: won\'t be added</h3>' + list(g.not_true, m => '<li class="wrow no"><span><b>' + h(m.item) + '</b><span class="how-to">How to build it: ' + h(m.how_to_build) + '</span></span><span class="wit no"><span class="wit-k">No witness</span><span class="wit-v">Not in your record</span></span></li>') + "</section>" +
+    '<section class="gsec"><h3><span class="dot miss" aria-hidden="true"></span>Missing: won\'t be added</h3>' + list(g.not_true, m => '<li class="wrow no"><span><b>' + h(m.item) + '</b><span class="how-to">How to build it: ' + h(m.how_to_build) + '</span></span><span class="wit no"><span class="wit-k">Not on your record</span><span class="wit-v">Stays off</span></span></li>') + "</section>" +
     '<section class="gsec"><h3><span class="dot ok" aria-hidden="true"></span>Matched</h3>' + list(g.matched, m => { const unsure = warn.some(w => w.text === m.item);
-      return '<li class="wrow"><b>' + h(m.item) + '</b><span class="wit' + (unsure ? " maybe" : "") + '"><span class="wit-k">' + (unsure ? "Check: not found in your record" : "Witnessed by") + '</span><span class="wit-v">' + h(m.where || "Your record") + "</span></span></li>"; }) +
+      return '<li class="wrow"><b>' + h(m.item) + '</b><span class="wit' + (unsure ? " maybe" : "") + '"><span class="wit-k">' + (unsure ? "Check: not found in your record" : "On your record") + '</span><span class="wit-v">' + h(m.where || "Your record") + "</span></span></li>"; }) +
     ((S.gapMoved || []).length ? '<p class="dim small">Claude listed ' + h(S.gapMoved.map(m => m.item).join(", ")) + " as missing, but " + (S.gapMoved.length > 1 ? "they're" : "it's") + " in your record, so the tool moved " + (S.gapMoved.length > 1 ? "them" : "it") + " to matched.</p>" : "") +
     findingsHTML(warn, "Double-check these matches") + "</section>" +
     (strong ? '<section class="gsec"><h3><span class="dot ink" aria-hidden="true"></span>Make it stronger <span class="tag">Optional</span></h3><p class="dim small">Skip any you can\'t answer. True specifics turn a good bullet into a strong one, and your answers are added to your record.</p>' + strong + "</section>" : "");
@@ -1092,12 +1095,11 @@ function renderResult() {
   const errs = findings.filter(f => f.level === "error").length;
   const tplNow = R.template || "jake";
   $("resOut").innerHTML =
-    '<div id="tplBox">' + tplPickerHTML(R) + "</div>" +
-    "<div class='row'><button class='btn btn-solid' id='dlPdf' type='button' disabled>Download PDF</button></div><p class='also'>Other formats: <button class='linkish' id='dlDocx' type='button'>Word</button><button class='linkish' id='dlTex' type='button'>.tex</button><button class='linkish' id='dlZip' type='button'>Overleaf .zip</button><button class='linkish' id='copyTex' type='button'>Copy .tex</button><span class='dim small' id='copyMsg' role='status'></span></p>" +
-    '<div class="ct-box" id="ctBox4"></div>' +
-    "<div class='row'><button class='btn' id='cmpBtn' type='button' aria-haspopup='dialog'>Compare with original</button><button class='btn' id='editRes' type='button' aria-expanded='false' aria-controls='resEditor'>Edit by hand</button><button class='btn btn-solid' id='applyEdits' type='button' hidden>Update PDF and checks</button></div><div class='editor' id='resEditor' hidden></div>" +
-    '<div class="warn" id="trimBox" hidden>This runs past one page. <div class="row" style="margin-top:10px"><button class="btn" id="trimBtn" type="button">Trim to one page</button></div></div>' +
     (findings.length ? '<div class="warn"><b>' + (errs ? errs + " thing" + (errs > 1 ? "s" : "") + " may not be true. Check before you send." : "A few things to check before you send.") + '</b><div class="row" style="margin-top:10px"><button class="btn" id="showFlags" type="button">Highlight them on the page</button><button class="btn" id="showPdf" type="button">Back to the PDF</button></div></div>' : "") +
+    '<div class="warn" id="trimBox" hidden>Over one page. Trim shortens the least important lines until it fits. <div class="row" style="margin-top:10px"><button class="btn" id="trimBtn" type="button">Trim to one page</button></div></div>' +
+    "<div class='dl'><div class='row'><button class='btn btn-solid' id='dlPdf' type='button' disabled>Download PDF</button><button class='btn' id='cmpBtn' type='button' aria-haspopup='dialog'>Compare with original</button><button class='btn' id='editRes' type='button' aria-expanded='false' aria-controls='resEditor'>Edit by hand</button><button class='btn btn-solid' id='applyEdits' type='button' hidden>Update PDF and checks</button></div><p class='also'>Other formats: <button class='linkish' id='dlDocx' type='button'>Word</button><button class='linkish' id='dlTex' type='button'>.tex</button><button class='linkish' id='dlZip' type='button'>Overleaf .zip</button><button class='linkish' id='copyTex' type='button'>Copy .tex</button><span class='dim small' id='copyMsg' role='status'></span></p></div><div class='editor' id='resEditor' hidden></div>" +
+    '<div id="tplBox">' + tplPickerHTML(R) + "</div>" +
+    '<div class="ct-box" id="ctBox4"></div>' +
     findingsHTML(findings, "Checks") + '<div id="resSpell"></div>' +
     (R.warnings.length ? '<div class="warn"><b>Fixed automatically</b><ul>' + R.warnings.map(w => "<li>" + h(w) + "</li>").join("") + "</ul></div>" : "") +
     notesHTML(R.notes) +
@@ -1119,7 +1121,7 @@ function renderResult() {
   $("editRes").onclick = () => {
     const box = $("resEditor"), open = box.hidden;
     box.hidden = !open; $("editRes").setAttribute("aria-expanded", String(open)); $("editRes").textContent = open ? "Hide editor" : "Edit by hand";
-    if (open) mountEditor(box, R.resume, { lockHeadings: true, onChange: r => { save(false); showSheet(r, "Tailored resume (edited)"); $("applyEdits").hidden = false; $("dlPdf").disabled = true; $("fit").textContent = "Edited. Press Update PDF and checks."; } });
+    if (open) mountEditor(box, R.resume, { lockHeadings: true, onChange: r => { save(false); showSheet(r, "Tailored resume (edited)"); $("applyEdits").hidden = false; $("dlPdf").disabled = true; setFit("Edited. Press Update PDF and checks."); } });
   };
   // Your own edits are yours to make; the checks still run so nothing slips in by accident.
   $("applyEdits").onclick = () => { tidy(R.resume); R.findings = checkTailored(S.resume, R.resume, { verified: S.verified, yes: R.yes, posting: S.job, sourceText: S.text, bank: S.bank, facts: S.facts }); remember(); renderResult(); };
@@ -1366,7 +1368,7 @@ function applyTheme(t) {
   document.documentElement.dataset.theme = t;
   $("themeToggle").querySelector(".tt-label").textContent = t === "dark" ? "Light" : "Dark";
   $("themeToggle").setAttribute("aria-label", t === "dark" ? "Switch to light colors" : "Switch to dark colors");
-  const m = document.querySelector('meta[name="theme-color"]'); if (m) m.content = t === "dark" ? "#0e1813" : "#24392e";
+  const m = document.querySelector('meta[name="theme-color"]'); if (m) m.content = t === "dark" ? "#131416" : "#f5f4f6";
   try { localStorage.setItem("rt-theme", t); } catch {}
 }
 applyTheme(document.documentElement.dataset.theme || "light");

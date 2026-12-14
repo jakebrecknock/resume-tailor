@@ -262,7 +262,25 @@ async function claude(body, env, user, cors, json) {
     return json(502, { error: outOfCredit || badKey ? "unavailable" : code });
   }
   await count(env, "use", body.task);
-  return new Response(upstream.body, { status: 200, headers: { ...cors, "Content-Type": "text/event-stream", "Cache-Control": "no-store" } });
+  const out = usageId ? upstream.body.pipeThrough(meter(env, usageId)) : upstream.body;
+  return new Response(out, { status: 200, headers: { ...cors, "Content-Type": "text/event-stream", "Cache-Control": "no-store" } });
+}
+
+// Dollars per million tokens; thinking bills as output. Defaults are Claude Sonnet 5.5's list prices.
+export const callCost = (env, u) => Math.round(((u.input_tokens || 0) + (u.cache_creation_input_tokens || 0) * 1.25) * (+env.PRICE_IN || 2) + (u.cache_read_input_tokens || 0) * (+env.PRICE_CACHE_READ || 0.1) + (u.output_tokens || 0) * (+env.PRICE_OUT || 10));
+// Passes the stream through untouched, reading the usage in message_start and message_delta, and records it at the end.
+// shortcut: a stream the visitor stops is not recorded (no flush); upgrade with a cancel handler if stops become common.
+function meter(env, usageId) {
+  const dec = new TextDecoder(), u = {};
+  let buf = "";
+  const take = line => {
+    if (!line.startsWith("data:") || !line.includes('"usage"')) return;
+    try { const ev = JSON.parse(line.slice(5)); Object.assign(u, (ev.message && ev.message.usage) || ev.usage || {}); } catch {}
+  };
+  return new TransformStream({
+    transform(chunk, ctl) { ctl.enqueue(chunk); buf += dec.decode(chunk, { stream: true }); let nl; while ((nl = buf.indexOf("\n")) >= 0) { take(buf.slice(0, nl).trim()); buf = buf.slice(nl + 1); } },
+    async flush() { take(buf.trim()); try { await env.DB.prepare("UPDATE usage SET in_tokens = ?, out_tokens = ?, cost_micro = ? WHERE id = ?").bind((u.input_tokens || 0) + (u.cache_read_input_tokens || 0) + (u.cache_creation_input_tokens || 0), u.output_tokens || 0, callCost(env, u), usageId).run(); } catch {} }
+  });
 }
 
 const cleanEntry = e => {

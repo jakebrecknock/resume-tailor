@@ -4,7 +4,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import { DatabaseSync } from "node:sqlite";
-import worker from "../worker/src/index.js";
+import worker, { callCost } from "../worker/src/index.js";
 import { emailVerify, sha256, deleteAccount } from "../worker/src/auth.js";
 
 function d1() {
@@ -123,5 +123,23 @@ test("PDF compiles stop at the site's daily total, to stay fair to texlive.net",
     assert.equal((await call(env, "/api/pdf", { method: "POST", token: u.token, body })).status, 422);
     assert.equal((await call(env, "/api/pdf", { method: "POST", token: u.token, body })).status, 503);
     assert.equal(compiles, 1);
+  } finally { globalThis.fetch = realFetch; }
+});
+
+test("each Claude call records its tokens and cost from the usage Claude reports, and admin sums it", async () => {
+  const DB = d1(), env = { ...baseEnv(DB), ADMIN_EMAILS: "" }, u = await signedIn(DB), realFetch = globalThis.fetch;
+  const sse = ['data: {"type":"message_start","message":{"usage":{"input_tokens":3000,"output_tokens":1}}}', 'data: {"type":"content_block_delta","delta":{"type":"text_delta","text":"{}"}}', 'data: {"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":8000}}', ""].join("\n\n");
+  globalThis.fetch = async () => new Response(sse, { status: 200, headers: { "Content-Type": "text/event-stream" } });
+  try {
+    const res = await call(env, "/api/claude", { method: "POST", token: u.token, body: { task: "tailor", data: { resume: { name: "A", sections: [] }, job: "Engineer", verified: [], bank: [], facts: [], answers: [] } } });
+    assert.equal(await res.text(), sse, "the stream reaches the page unchanged");
+    const row = DB.raw.prepare("SELECT in_tokens, out_tokens, cost_micro FROM usage WHERE user_id = ?").get(u.id);
+    // 3000 in at $2/M + 8000 out at $10/M = $0.006 + $0.08
+    assert.deepEqual({ ...row }, { in_tokens: 3000, out_tokens: 8000, cost_micro: 86000 });
+    // Cached input: writes cost 1.25x input, reads $0.10 per million. 1000 written + 10000 read = $0.0025 + $0.001.
+    assert.equal(callCost(env, { cache_creation_input_tokens: 1000, cache_read_input_tokens: 10000 }), 3500);
+    env.ADMIN_EMAILS = u.email;
+    const o = await (await call(env, "/api/admin/overview", { token: u.token })).json();
+    assert.equal(o.spend[0].task, "tailor"); assert.equal(o.spend[0].cost, 86000);
   } finally { globalThis.fetch = realFetch; }
 });
