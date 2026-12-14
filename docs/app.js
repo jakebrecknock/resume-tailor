@@ -355,7 +355,8 @@ function renderAccount() {
 const reEsc = s => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 function marked(text, marks) {
   if (!marks || !marks.length) return h(text);
-  const re = new RegExp("(" + marks.map(m => reEsc(m.term)).join("|") + ")", "gi");
+  // Whole words only: a flagged "2" shouldn't light up the 2 in "12".
+  const re = new RegExp("(?<![A-Za-z0-9])(" + marks.map(m => reEsc(m.term)).join("|") + ")(?![A-Za-z0-9])", "gi");
   return String(text).split(re).map((part, i) => { if (i % 2 === 0) return h(part); const m = marks.find(x => x.term.toLowerCase() === part.toLowerCase()); return '<mark class="flag ' + (m ? m.level : "") + '">' + h(part) + "</mark>"; }).join("");
 }
 function sheetHTML(r, marks) {
@@ -1125,7 +1126,13 @@ function renderResult() {
   };
   // Your own edits are yours to make; the checks still run so nothing slips in by accident.
   $("applyEdits").onclick = () => { tidy(R.resume); R.findings = checkTailored(S.resume, R.resume, { verified: S.verified, yes: R.yes, posting: S.job, sourceText: S.text, bank: S.bank, facts: S.facts }); remember(); renderResult(); };
-  if ($("showFlags")) { $("showFlags").onclick = () => showSheet(R.resume, "Tailored resume, words to check", false, marks); $("showPdf").onclick = () => { if (pdfBlob) showPdf(pdfBlob, "Tailored resume (PDF)"); else showSheet(R.resume, "Tailored resume"); }; }
+  if ($("showFlags")) { $("showFlags").onclick = () => {
+    showSheet(R.resume, "Tailored resume, words to check", false, marks);
+    // Take the person to the first highlight: on a phone, or with the page scrolled, the preview is off-screen.
+    const first = $("sheet").querySelector("mark.flag");
+    if (first) first.scrollIntoView({ block: "center", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+    else setFit("None of these words appear on the page as written. Check the list below.");
+  }; $("showPdf").onclick = () => { if (pdfBlob) showPdf(pdfBlob, "Tailored resume (PDF)"); else showSheet(R.resume, "Tailored resume"); }; }
   $("trimBtn").onclick = async () => {
     $("trimBtn").disabled = true;
     const over = Math.max(2, Math.ceil(estLines(R.resume) - BUDGET + (R.pages > 1 ? 4 : 0)));
