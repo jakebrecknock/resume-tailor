@@ -128,7 +128,7 @@ test("PDF compiles stop at the site's daily total, to stay fair to texlive.net",
 
 test("each Claude call records its tokens and cost from the usage Claude reports, and admin sums it", async () => {
   const DB = d1(), env = { ...baseEnv(DB), ADMIN_EMAILS: "" }, u = await signedIn(DB), realFetch = globalThis.fetch;
-  const sse = ['data: {"type":"message_start","message":{"usage":{"input_tokens":3000,"output_tokens":1}}}', 'data: {"type":"content_block_delta","delta":{"type":"text_delta","text":"{}"}}', 'data: {"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":8000}}', ""].join("\n\n");
+  const sse = ['data: {"type":"message_start","message":{"usage":{"input_tokens":3000,"output_tokens":1}}}', 'data: {"type":"content_block_delta","delta":{"type":"text_delta","text":"{}"}}', 'data: {"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":8000}}', 'data: {"type":"message_stop"}', ""].join("\n\n");
   globalThis.fetch = async () => new Response(sse, { status: 200, headers: { "Content-Type": "text/event-stream" } });
   try {
     const res = await call(env, "/api/claude", { method: "POST", token: u.token, body: { task: "tailor", data: { resume: { name: "A", sections: [] }, job: "Engineer", verified: [], bank: [], facts: [], answers: [] } } });
@@ -141,5 +141,23 @@ test("each Claude call records its tokens and cost from the usage Claude reports
     env.ADMIN_EMAILS = u.email;
     const o = await (await call(env, "/api/admin/overview", { token: u.token })).json();
     assert.equal(o.spend[0].task, "tailor"); assert.equal(o.spend[0].cost, 86000);
+  } finally { globalThis.fetch = realFetch; }
+});
+
+test("an answer that fails partway gives the run back, and admin counts runs the way the limit does", async () => {
+  const DB = d1(), env = { ...baseEnv(DB), ADMIN_EMAILS: "" }, u = await signedIn(DB), realFetch = globalThis.fetch;
+  const broken = ['data: {"type":"message_start","message":{"usage":{"input_tokens":3000,"output_tokens":1}}}', 'event: error', 'data: {"type":"error","error":{"type":"overloaded_error"}}', ""].join("\n\n");
+  globalThis.fetch = async () => new Response(broken, { status: 200, headers: { "Content-Type": "text/event-stream" } });
+  try {
+    const data = { resume: { name: "A", sections: [] }, job: "Engineer", verified: [], bank: [], facts: [], answers: [] };
+    await (await call(env, "/api/claude", { method: "POST", token: u.token, body: { task: "tailor", data } })).text();
+    assert.equal(DB.raw.prepare("SELECT COUNT(*) AS n FROM usage").get().n, 0, "the failed answer is not counted");
+    // One tailored and one general resume are two runs, on the admin page as in the limit.
+    DB.raw.prepare("INSERT INTO usage (user_id, task, created_at) VALUES (?, 'tailor', ?), (?, 'general', ?)").run(u.id, Date.now(), u.id, Date.now());
+    env.ADMIN_EMAILS = u.email;
+    const o = await (await call(env, "/api/admin/overview", { token: u.token })).json();
+    assert.equal(o.runsThisMonth, 2);
+    const list = await (await call(env, "/api/admin/users", { token: u.token })).json();
+    assert.equal(list.users[0].runs, 2);
   } finally { globalThis.fetch = realFetch; }
 });

@@ -123,9 +123,9 @@ async function newSession(env, userId) {
 
 export async function exchangeCode(env, code) {
   const h = await sha256(String(code || ""));
-  const row = await env.DB.prepare("SELECT * FROM login_codes WHERE code_hash = ?").bind(h).first();
+  // Read and spent in one statement, so the same code sent twice at once gives one session.
+  const row = await env.DB.prepare("DELETE FROM login_codes WHERE code_hash = ? RETURNING user_id, expires_at").bind(h).first();
   if (!row) return null;
-  await env.DB.prepare("DELETE FROM login_codes WHERE code_hash = ?").bind(h).run();
   if (row.expires_at < Date.now()) return null;
   return newSession(env, row.user_id);
 }

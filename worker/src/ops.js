@@ -3,6 +3,8 @@
 export const DAY = 24 * 3600 * 1000;
 const dayOf = ms => new Date(ms).toISOString().slice(0, 10);
 export const today = () => dayOf(Date.now());
+// Which Claude tasks count as one of the month's free runs.
+export const countedTasks = env => (env.COUNTED_TASKS || "tailor,general").split(",").map(s => s.trim());
 export const monthStart = () => { const d = new Date(); return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1); };
 // Adds one to today's anonymous count. Never fails the request that triggered it.
 export async function count(env, kind, code) {

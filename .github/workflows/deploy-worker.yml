@@ -25,7 +25,7 @@ jobs:
           node-version: 22
       - name: Test first
         if: env.CF_TOKEN != ''
-        run: node --test tests/unit.test.mjs
+        run: node --test tests/unit.test.mjs tests/worker.test.mjs
       - name: Migrate database and deploy
         if: env.CF_TOKEN != ''
         working-directory: worker

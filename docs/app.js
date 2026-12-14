@@ -474,7 +474,7 @@ $("steps").addEventListener("click", e => { const b = e.target.closest("[data-go
 
 /* ================= home ================= */
 // Past resumes (newest first) live in S.history; each one can be opened again in step 4.
-const HISTORY_MAX = 30;
+const HISTORY_MAX = 200;
 // Each saved resume is filed under its job and company. If Claude couldn't tell them from the posting,
 // the posting's first line stands in, and the person can rename it.
 function jobLine(job) {

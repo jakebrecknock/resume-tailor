@@ -1,6 +1,6 @@
 // Anonymous event counts and the admin API. Admins are the emails in ADMIN_EMAILS.
 import { isAdmin, deleteAccount } from "./auth.js";
-import { DAY, monthStart, count } from "./ops.js";
+import { DAY, monthStart, count, countedTasks } from "./ops.js";
 
 const CLIENT_CODES = new Set(["invalid_json", "truncated", "offline", "pdf_read_failed", "pdf_render_failed", "compile_failed", "page_error", "upstream_error", "busy"]);
 
@@ -8,14 +8,14 @@ export const clientEvent = (env, body) => (CLIENT_CODES.has(body && body.code) ?
 
 export async function adminApi(env, user, path, method, body, url, json) {
   if (!user || !isAdmin(env, user.email)) return json(403, { error: "not_admin" });
-  const now = Date.now();
+  const now = Date.now(), runTasks = countedTasks(env), inRuns = runTasks.map(() => "?").join(",");
   if (path === "/api/admin/overview" && method === "GET") {
     const one = async (sql, ...b) => (await env.DB.prepare(sql).bind(...b).first()).n;
     return json(200, {
       users: await one("SELECT COUNT(*) AS n FROM users"),
       newThisWeek: await one("SELECT COUNT(*) AS n FROM users WHERE created_at >= ?", now - 7 * DAY),
       activeThisMonth: await one("SELECT COUNT(*) AS n FROM users WHERE last_seen >= ?", monthStart()),
-      runsThisMonth: await one("SELECT COUNT(*) AS n FROM usage WHERE task = 'tailor' AND created_at >= ?", monthStart()),
+      runsThisMonth: await one("SELECT COUNT(*) AS n FROM usage WHERE task IN (" + inRuns + ") AND created_at >= ?", ...runTasks, monthStart()),
       claudeCallsThisMonth: await one("SELECT COUNT(*) AS n FROM usage WHERE created_at >= ?", monthStart()),
       savedResumes: await one("SELECT COUNT(*) AS n FROM saved_resumes"),
       // Claude spend this month by step, from the usage Claude reported for each call.
@@ -28,11 +28,11 @@ export async function adminApi(env, user, path, method, body, url, json) {
     const offset = Math.max(0, parseInt(url.searchParams.get("offset") || "0", 10) || 0);
     const rows = (await env.DB.prepare(
       `SELECT u.id, u.email, u.name, u.provider, u.plan, u.created_at, u.last_seen, u.cloud_save,
-              (SELECT COUNT(*) FROM usage g WHERE g.user_id = u.id AND g.task = 'tailor' AND g.created_at >= ?) AS runs,
+              (SELECT COUNT(*) FROM usage g WHERE g.user_id = u.id AND g.task IN (${inRuns}) AND g.created_at >= ?) AS runs,
               (SELECT COUNT(*) FROM saved_resumes r WHERE r.user_id = u.id) AS saved
        FROM users u
        WHERE lower(u.email) LIKE ? OR lower(u.name) LIKE ?
-       ORDER BY u.last_seen DESC LIMIT 50 OFFSET ?`).bind(monthStart(), q, q, offset).all()).results || [];
+       ORDER BY u.last_seen DESC LIMIT 50 OFFSET ?`).bind(...runTasks, monthStart(), q, q, offset).all()).results || [];
     return json(200, { users: rows, offset });
   }
   // Problem reports from the site, newest first.

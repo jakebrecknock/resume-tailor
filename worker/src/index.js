@@ -9,7 +9,7 @@ import { SYSTEM, TASKS } from "./prompts.js";
 import { buildTex, TEMPLATES, buildLetterTex, FIT_LEVELS, countPages } from "../../docs/latex.js";
 import { startLogin, finishLogin, exchangeCode, currentUser, logout, providers, isAdmin, emailLoginOn, emailStart, emailVerify, deleteAccount } from "./auth.js";
 import { clientEvent, adminApi } from "./admin.js";
-import { botCheck, turnstileOn, report, alert, dailyCheck, count, countToday, DAY, monthStart } from "./ops.js";
+import { botCheck, turnstileOn, report, alert, dailyCheck, count, countToday, DAY, monthStart, countedTasks } from "./ops.js";
 import { capContact } from "../../docs/contact.js";
 
 const MAX_BODY = 250_000;
@@ -198,7 +198,6 @@ export default {
 const clearData = (env, user) => env.DB.batch(["user_data", "saved_resumes"].map(t => env.DB.prepare("DELETE FROM " + t + " WHERE user_id = ?").bind(user.id)));
 
 const requireLogin = env => !!env.DB && env.REQUIRE_LOGIN !== "false";
-const countedTasks = env => (env.COUNTED_TASKS || "tailor,general").split(",").map(s => s.trim());
 const nextMonth = () => { const d = new Date(); return Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 1); };
 
 // upTo: count only rows up to this one, so calls made at once are ranked by the order they were recorded.
@@ -269,17 +268,19 @@ async function claude(body, env, user, cors, json) {
 // Dollars per million tokens; thinking bills as output. Defaults are Claude Sonnet 5.5's list prices.
 export const callCost = (env, u) => Math.round(((u.input_tokens || 0) + (u.cache_creation_input_tokens || 0) * 1.25) * (+env.PRICE_IN || 2) + (u.cache_read_input_tokens || 0) * (+env.PRICE_CACHE_READ || 0.1) + (u.output_tokens || 0) * (+env.PRICE_OUT || 10));
 // Passes the stream through untouched, reading the usage in message_start and message_delta, and records it at the end.
+// An answer that never reached message_stop (Claude failed partway) is taken back out, so it doesn't use up a run.
 // shortcut: a stream the visitor stops is not recorded (no flush); upgrade with a cancel handler if stops become common.
 function meter(env, usageId) {
   const dec = new TextDecoder(), u = {};
-  let buf = "";
+  let buf = "", done = false;
   const take = line => {
+    if (line.startsWith("data:") && line.includes('"message_stop"')) done = true;
     if (!line.startsWith("data:") || !line.includes('"usage"')) return;
     try { const ev = JSON.parse(line.slice(5)); Object.assign(u, (ev.message && ev.message.usage) || ev.usage || {}); } catch {}
   };
   return new TransformStream({
     transform(chunk, ctl) { ctl.enqueue(chunk); buf += dec.decode(chunk, { stream: true }); let nl; while ((nl = buf.indexOf("\n")) >= 0) { take(buf.slice(0, nl).trim()); buf = buf.slice(nl + 1); } },
-    async flush() { take(buf.trim()); try { await env.DB.prepare("UPDATE usage SET in_tokens = ?, out_tokens = ?, cost_micro = ? WHERE id = ?").bind((u.input_tokens || 0) + (u.cache_read_input_tokens || 0) + (u.cache_creation_input_tokens || 0), u.output_tokens || 0, callCost(env, u), usageId).run(); } catch {} }
+    async flush() { take(buf.trim()); try { if (!done) { await env.DB.prepare("DELETE FROM usage WHERE id = ?").bind(usageId).run(); return; } await env.DB.prepare("UPDATE usage SET in_tokens = ?, out_tokens = ?, cost_micro = ? WHERE id = ?").bind((u.input_tokens || 0) + (u.cache_read_input_tokens || 0) + (u.cache_creation_input_tokens || 0), u.output_tokens || 0, callCost(env, u), usageId).run(); } catch {} }
   });
 }
 
@@ -293,7 +294,7 @@ const STATUSES = ["saved", "applied", "interviewing", "offer", "rejected", "with
 const cleanLetter = l => ({ greeting: String(l.greeting || "").slice(0, 160), paragraphs: (Array.isArray(l.paragraphs) ? l.paragraphs.slice(0, 8) : []).map(p => String(p || "").slice(0, 2000)), closing: String(l.closing || "").slice(0, 60), to: String(l.to || "").slice(0, 120) });
 
 // A saved tailored resume: the resume itself plus the small summaries needed to show it again.
-const MAX_SAVED = 30;
+const MAX_SAVED = 200;
 function cleanSaved(x, id) {
   if (!x || typeof x !== "object") return null;
   const s = (v, n) => String(v ?? "").slice(0, n);
