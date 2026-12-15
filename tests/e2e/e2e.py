@@ -427,6 +427,7 @@ with sync_playwright() as p:
     pg3.goto(SITE + "admin.html"); pg3.wait_for_selector("#tiles .tile", timeout=10000)
     ev = pg3.inner_text("#events")
     ok("admin overview shows anonymous counts", "tailor" in ev and "quota_exceeded" in ev, ev[:300])
+    pg3.wait_for_selector("#users .person", timeout=10000)  # the people list loads separately from the tiles
     ok("admin lists people", "admin@example.com" in pg3.inner_text("#users"))
     ok("admin sees the name the person typed", "Morgan Lee" in pg3.inner_text("#users"), pg3.inner_text("#users")[:200])
     ok("one account, not two, for the same email", pg3.inner_text("#users").lower().count("admin@example.com") == 1, pg3.inner_text("#users")[:300])
