@@ -30,7 +30,7 @@ test("escapes every LaTeX special character", () => {
   assert.equal(esc("emoji 🚀 gone"), "emoji gone");
 });
 
-test("sample resume compiles to one page", { skip: !hasTex && !process.env.CI && "LaTeX, its packages or the PDF tools aren't installed here" }, () => {
+test("sample resume compiles to one page", { skip: !hasTex && !process.env.REQUIRE_TEX && "LaTeX, its packages or the PDF tools aren't installed here" }, () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "rt"));
   const nasty = clone(R); nasty.sections[1].entries[0].bullets.push("Cut costs 30% & saved $2,000 on R&D_C# {work} ~ ^ \\ “quotes” — dash");
   fs.writeFileSync(path.join(dir, "a.tex"), buildTex(nasty));
@@ -276,7 +276,7 @@ const compiles = (tex, extra = {}) => {
   execFileSync("pdflatex", ["-interaction=nonstopmode", "-halt-on-error", "a.tex"], { cwd: dir, stdio: "ignore" });
   return execFileSync("pdfinfo", [path.join(dir, "a.pdf")]).toString().match(/Pages:\s+(\d+)/)[1];
 };
-test("every layout compiles the sample resume to one page, special characters and all", { skip: !hasTex && !process.env.CI && "LaTeX, its packages or the PDF tools aren't installed here" }, () => {
+test("every layout compiles the sample resume to one page, special characters and all", { skip: !hasTex && !process.env.REQUIRE_TEX && "LaTeX, its packages or the PDF tools aren't installed here" }, () => {
   const r = JSON.parse(JSON.stringify(R)); r.sections[1].entries[0].bullets.push("Saved $1,200 & 30% of #time_with C++ <fast> ~ ^ {x}");
   assert.deepEqual(TEMPLATES.map(t => t.id), ["jake", "sans", "charter", "banking"]);
   for (const t of TEMPLATES) assert.equal(compiles(buildTex2(r, { template: t.id }), { "fontawesome5.sty": FA_STUB }), "1", t.id);
@@ -285,7 +285,7 @@ test("every layout compiles the sample resume to one page, special characters an
   assert.match(buildTex2(r, { template: "banking" }), /moderncvstyle\{banking\}/);
   assert.equal(buildTex2(r), buildTex2(r, { template: "jake" }), "Jake's stays the default");
 });
-test("cover letter LaTeX: same heading as the resume, escaped, one page", { skip: !hasTex && !process.env.CI && "LaTeX, its packages or the PDF tools aren't installed here" }, () => {
+test("cover letter LaTeX: same heading as the resume, escaped, one page", { skip: !hasTex && !process.env.REQUIRE_TEX && "LaTeX, its packages or the PDF tools aren't installed here" }, () => {
   const tex = buildLetterTex({ greeting: "Dear Ms. O'Neil,", paragraphs: ["I cut costs 30% & saved $500 at #1 plant.", "Second."], closing: "Sincerely," }, R, { template: "charter", date: "December 9, 2026" });
   assert.match(tex, /Alex Rivera/); assert.match(tex, /30\\% \\& saved \\\$500 at \\#1/); assert.match(tex, /December 9, 2026/);
   assert.equal(compiles(tex), "1");
@@ -457,7 +457,7 @@ const pagesOf = (tex, extra = {}) => {
 };
 const longer = (r, k) => { const c = JSON.parse(JSON.stringify(r)); const ex = c.sections.find(s => s.kind === "experience");
   for (let i = 0; i < k; i++) ex.entries[i % ex.entries.length].bullets.push("Calibrated bench sensors number " + (i + 1) + " against a reference meter with an STM32 board, writing C firmware and Python scripts to log drift for the lab team."); return c; };
-test("fitting: the server can count pages, and a slightly long resume fits on one page in every layout", { skip: !hasTex && !process.env.CI && "LaTeX, its packages or the PDF tools aren't installed here" }, () => {
+test("fitting: the server can count pages, and a slightly long resume fits on one page in every layout", { skip: !hasTex && !process.env.REQUIRE_TEX && "LaTeX, its packages or the PDF tools aren't installed here" }, () => {
   assert.equal(FIT_LEVELS, 3);
   for (const t of TEMPLATES) {
     const r = longer(R, 14);
@@ -468,7 +468,7 @@ test("fitting: the server can count pages, and a slightly long resume fits on on
     for (let i = 1; i <= 14; i++) assert.ok(txt.includes("sensors number " + i + " "), t.id + ": tightening never drops a bullet (" + i + ")");
   }
 });
-test("fitting: a short resume isn't tightened, a longer one is, and letters fit at every level", { skip: !hasTex && !process.env.CI && "LaTeX, its packages or the PDF tools aren't installed here" }, () => {
+test("fitting: a short resume isn't tightened, a longer one is, and letters fit at every level", { skip: !hasTex && !process.env.REQUIRE_TEX && "LaTeX, its packages or the PDF tools aren't installed here" }, () => {
   assert.equal(pagesOf(buildTex2(R, { fit: 0 })).real, 1);
   const r = longer(R, 16);
   assert.equal(pagesOf(buildTex2(r, { fit: 0 })).real, 2, "this one runs over without help");
