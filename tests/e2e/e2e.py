@@ -167,6 +167,9 @@ with sync_playwright() as p:
     pg.wait_for_timeout(500)
     ok("a layout that can't fit goes back to Jake's and is marked too long", pg.is_checked('#resOut input[value="jake"]') and pg.is_disabled('#resOut input[value="charter"]') and "Too long for this one" in pg.inner_text("#tplBox"), pg.inner_text("#tplBox")[:300])
     pg.click("#showFlags"); ok("flagged words highlighted", pg.locator("#sheet mark.flag").count() > 0)
+    ok("every flagged line that's on the page is highlighted, not just single words", pg.evaluate("""(() => { const R = JSON.parse(localStorage.getItem('resumeTailor.v1')).result, page = document.getElementById('sheet').textContent;
+      const lit = [...document.querySelectorAll('#sheet mark.flag')].map(m => m.textContent);
+      return R.findings.filter(f => f.text && page.includes(f.text)).every(f => lit.some(t => f.text.includes(t))); })()"""))
     # Side-by-side compare
     pg.click("#cmpBtn"); pg.wait_for_selector("#cmp[open]")
     right, left = pg.inner_html("#cmpRight"), pg.inner_html("#cmpLeft")

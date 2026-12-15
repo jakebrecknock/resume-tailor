@@ -361,21 +361,27 @@ function renderAccount() {
 /* ================= preview ================= */
 const reEsc = s => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 function marked(text, marks) {
-  if (!marks || !marks.length) return h(text);
+  if (!marks || !marks.length || text == null) return h(text);
+  // A finding about a whole line (a bullet, a skill, a heading) lights up the whole line.
+  const line = marks.find(m => m.text && m.text === String(text));
+  if (line) return '<mark class="flag ' + line.level + '">' + h(text) + "</mark>";
+  const terms = marks.filter(m => m.term);
+  if (!terms.length) return h(text);
   // Whole words only: a flagged "2" shouldn't light up the 2 in "12".
-  const re = new RegExp("(?<![A-Za-z0-9])(" + marks.map(m => reEsc(m.term)).join("|") + ")(?![A-Za-z0-9])", "gi");
-  return String(text).split(re).map((part, i) => { if (i % 2 === 0) return h(part); const m = marks.find(x => x.term.toLowerCase() === part.toLowerCase()); return '<mark class="flag ' + (m ? m.level : "") + '">' + h(part) + "</mark>"; }).join("");
+  const re = new RegExp("(?<![A-Za-z0-9])(" + terms.map(m => reEsc(m.term)).join("|") + ")(?![A-Za-z0-9])", "gi");
+  return String(text).split(re).map((part, i) => { if (i % 2 === 0) return h(part); const m = terms.find(x => x.term.toLowerCase() === part.toLowerCase()); return '<mark class="flag ' + (m ? m.level : "") + '">' + h(part) + "</mark>"; }).join("");
 }
 function sheetHTML(r, marks) {
   if (!r) return '<div class="empty">Your resume prints here once Claude reads it.</div>';
-  let o = '<p class="nm">' + h(r.name) + '</p><p class="ct">' + (r.contact || []).filter(c => c && String(c.text || "").trim()).map(c => h(c.text)).join(" | ") + "</p>";
+  let o = '<p class="nm">' + marked(r.name, marks) + '</p><p class="ct">' + (r.contact || []).filter(c => c && String(c.text || "").trim()).map(c => h(c.text)).join(" | ") + "</p>";
   for (const s of (r.sections || []).filter(Boolean)) {
     o += "<h4>" + h(s.title) + "</h4>";
     if (s.kind === "skills") { for (const x of (s.rows || []).filter(Boolean)) o += '<div class="sk">' + (String(x.label || "").trim() ? "<b>" + h(x.label) + "</b>: " : "") + (x.items || []).map(i => marked(i, marks)).join(", ") + "</div>"; continue; }
     // Blank entries and bullets (a resume being written from scratch has some) aren't drawn.
     for (const e of (s.entries || []).filter(e => e && ["heading", "subheading", "date", "tools"].some(k => String(e[k] || "").trim()) || (e && (e.bullets || []).some(x => String(x).trim())))) {
-      if (s.kind === "projects") o += '<div class="e"><div class="r"><div><b>' + h(e.heading) + "</b>" + (e.subheading ? " | <i>" + h(e.subheading) + "</i>" : "") + (e.tools ? " | <i>" + h(e.tools) + "</i>" : "") + "</div><span>" + h(e.date) + "</span></div>";
-      else o += '<div class="e"><div class="r"><b>' + h(e.heading) + "</b><span>" + h(e.date) + '</span></div><div class="r"><i>' + h(e.subheading) + "</i><span><i>" + h(e.location) + "</i></span></div>";
+      const f = k => marked(e[k], marks);
+      if (s.kind === "projects") o += '<div class="e"><div class="r"><div><b>' + f("heading") + "</b>" + (e.subheading ? " | <i>" + f("subheading") + "</i>" : "") + (e.tools ? " | <i>" + f("tools") + "</i>" : "") + "</div><span>" + f("date") + "</span></div>";
+      else o += '<div class="e"><div class="r"><b>' + f("heading") + "</b><span>" + f("date") + '</span></div><div class="r"><i>' + f("subheading") + "</i><span><i>" + f("location") + "</i></span></div>";
       const b = (e.bullets || []).filter(x => typeof x === "string" && x.trim());
       if (b.length) o += "<ul>" + b.map(x => "<li>" + marked(x, marks) + "</li>").join("") + "</ul>";
       o += "</div>";
@@ -397,7 +403,7 @@ function showSheet(r, label, live, marks) {
   if (!live && $("sheetLabel").textContent !== (label || "Preview")) $("sheet").scrollTop = 0;
   $("sheetLabel").textContent = label || "Preview";
   if (live) { setFit("Filling in as Claude writes..."); const sh = $("sheet"); sh.scrollTop = sh.scrollHeight; return; }
-  if (marks && marks.length) { setFit("Highlighted: words to check."); return; }
+  if (marks && marks.length) { setFit("Highlighted: what to check."); return; }
   const over = r ? Math.ceil(estLines(r) - BUDGET) : 0;
   setFit(over > 0 ? "About " + over + " line" + (over > 1 ? "s" : "") + " over one page" : "", over > 0);
 }
@@ -1132,13 +1138,17 @@ function renderTplPicker(R) { if ($("tplBox")) $("tplBox").innerHTML = tplPicker
 function renderResult() {
   const R = S.result, g = S.gap; if (!R) return;
   const findings = R.findings || [];
-  const marks = flaggedTerms(findings).map(term => ({ term, level: (findings.find(f => f.term === term) || {}).level }));
+  // Flagged words are marked where they appear; a finding with no single word marks its whole line.
+  const termFound = f => f.term && f.level !== "style";
+  const marks = [...flaggedTerms(findings).map(term => ({ term, level: (findings.find(f => f.term === term) || {}).level })),
+    ...findings.filter(f => f.text && !findings.some(x => termFound(x) && x.text === f.text)).map(f => ({ text: f.text, level: f.level }))];
+  const canMark = sheetHTML(R.resume, marks).includes("<mark"); // no button that would light up nothing
   const missing = [...(g.possibly_true || []).filter(q => S.answers[q.item] && S.answers[q.item].yes === false).map(q => q.item), ...(g.not_true || []).map(x => x.item)];
   const errs = findings.filter(f => f.level === "error").length;
   const tplNow = R.template || "jake";
   $("h4").textContent = S.gap && S.gap.general ? "General resume" : "Tailored";
   $("resOut").innerHTML =
-    (findings.length ? '<div class="warn"><b>' + (errs ? errs + " thing" + (errs > 1 ? "s" : "") + " may not be true. Check before you send." : "A few things to check before you send.") + '</b><div class="row" style="margin-top:10px"><button class="btn" id="showFlags" type="button">Highlight them on the page</button><button class="btn" id="showPdf" type="button">Back to the PDF</button></div></div>' : "") +
+    (findings.length ? '<div class="warn"><b>' + (errs ? errs + " thing" + (errs > 1 ? "s" : "") + " may not be true. Check before you send." : "A few things to check before you send.") + '</b><div class="row" style="margin-top:10px">' + (canMark ? '<button class="btn" id="showFlags" type="button">Highlight them on the page</button><button class="btn" id="showPdf" type="button">Back to the PDF</button>' : '<span class="dim small">They\'re listed below.</span>') + '</div></div>' : "") +
     '<div class="warn" id="trimBox" hidden>Over one page. Trim shortens the least important lines until it fits. <div class="row" style="margin-top:10px"><button class="btn" id="trimBtn" type="button">Trim to one page</button></div></div>' +
     "<div class='dl'><div class='row'><button class='btn btn-solid' id='dlPdf' type='button' disabled>Download PDF</button><button class='btn' id='cmpBtn' type='button' aria-haspopup='dialog'>Compare with original</button><button class='btn' id='editRes' type='button' aria-expanded='false' aria-controls='resEditor'>Edit by hand</button><button class='btn btn-solid' id='applyEdits' type='button' hidden>Update PDF and checks</button></div><p class='also'>Other formats: <button class='linkish' id='dlDocx' type='button'>Word</button><button class='linkish' id='dlTex' type='button'>.tex</button><button class='linkish' id='dlZip' type='button'>Overleaf .zip</button><button class='linkish' id='copyTex' type='button'>Copy .tex</button><span class='dim small' id='copyMsg' role='status'></span></p></div><div class='editor' id='resEditor' hidden></div>" +
     '<div id="tplBox">' + tplPickerHTML(R) + "</div>" +
@@ -1169,7 +1179,7 @@ function renderResult() {
   // Your own edits are yours to make; the checks still run so nothing slips in by accident.
   $("applyEdits").onclick = () => { tidy(R.resume); R.findings = checkTailored(S.resume, R.resume, { verified: S.verified, yes: R.yes, posting: S.job, sourceText: S.text, bank: S.bank, facts: S.facts }); remember(); renderResult(); };
   if ($("showFlags")) { $("showFlags").onclick = () => {
-    showSheet(R.resume, "Tailored resume, words to check", false, marks);
+    showSheet(R.resume, "Tailored resume, what to check", false, marks);
     // Take the person to the first highlight: on a phone, or with the page scrolled, the preview is off-screen.
     const first = $("sheet").querySelector("mark.flag");
     if (first) first.scrollIntoView({ block: "center", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
