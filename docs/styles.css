@@ -618,9 +618,9 @@ dialog#reportDlg { width: min(560px, calc(100vw - 24px)); max-height: calc(100vh
   .cmp-cols { grid-template-columns: 1fr; padding: 10px; }
   #cmp[data-show="right"] .cmp-col[data-col="left"], #cmp[data-show="left"] .cmp-col[data-col="right"] { display: none; }
 }
-@media (max-width: 480px) { .page-doc .top-acts .top-btn:not(.top-btn-strong) { display: none; } .wordmark { font-size: 16px; } }
+@media (max-width: 480px) { .page-doc .top-acts .top-btn:not(.top-btn-strong) { display: none; } .wordmark { font-size: 16px; } .top { column-gap: 12px; } .hv-long { display: none; } }
 @media (max-width: 380px) {
-  .top-btn { padding: 0 9px; }
+  .top-btn { padding: 0 9px; } .top-acts { gap: 6px; }
   .tape button { font-size: 13px; padding: 0 8px; }
 }
 @media (hover: none) { .foot .keys { display: none; } }
