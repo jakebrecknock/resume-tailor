@@ -304,6 +304,7 @@ pre.tex { max-height: 320px; overflow: auto; background: var(--card); color: var
 .hsec > .hint.small, .hsec > p.hint { margin: 12px 0 14px; }
 .hres { margin-top: 8px; }
 .hres-tools { display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: center; padding: 14px 0; }
+.hres-tools:not(:has(> :not([hidden]))) { display: none; }
 .hres-tools .row { margin: 0; }
 #pastStatusRow label { font-size: 14px; color: var(--ink-2); }
 #pastStatusRow select { width: auto; min-height: 40px; padding: 4px 10px; font-size: 14.5px; }

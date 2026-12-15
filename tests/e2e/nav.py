@@ -72,7 +72,8 @@ with sync_playwright() as p:
     ok("only Home and step 1 are open before a resume is read", dis == [False, False, True, True, True], dis)
     ok("JB-27 is gone from the top bar", "JB" not in pg.inner_text(".top"))
     ok("the tool has its own look, not the personal site's", "Big Shoulders" not in pg.evaluate("getComputedStyle(document.querySelector('h2')).fontFamily") and pg.evaluate("getComputedStyle(document.body).fontFamily").startswith('"Hanken Grotesk"'))
-    ok("a new visitor starts on step 1", pg.is_visible("#p1"))
+    ok("a new visitor starts on Home", pg.is_visible("#p0") and not pg.is_visible("#p1"))
+    pg.click('[data-home-go="1"]'); ok("Start with your resume opens step 1", pg.is_visible("#p1"))
     pg.click("#homeLink"); ok("'Resume Tailor' in the top bar goes home", pg.is_visible("#p0") and pg.url.endswith("#home"))
     ok("home tells a new visitor where to start", "Start with your resume" in pg.inner_text("#homeActions"))
     pg.click('[data-home-go="1"]'); ok("home's start button goes to step 1", pg.is_visible("#p1"))
@@ -215,7 +216,7 @@ with sync_playwright() as p:
     # Starting from scratch: a blank resume in the usual order, filled in by hand.
     ctx, pg = page_for(b, 1280, 900)
     pg.goto(SITE); pg.evaluate("localStorage.clear()"); pg.goto(SITE); pg.wait_for_timeout(400)
-    pg.click("#scratch")
+    pg.click('[data-home-go="1"]'); pg.click("#scratch")
     ok("Start from scratch opens a blank resume to fill in", pg.is_visible("#baseEditor") and pg.locator('#baseEditor input[data-f="heading"]').count() == 3)
     ok("the blank resume is in the usual student order", pg.evaluate("JSON.parse(localStorage.getItem('resumeTailor.v1')).resume.sections.map(s => s.title)") == ["Education", "Experience", "Projects", "Skills"])
     pg.click("#to2"); ok("you can't move on without a name and an entry", "Add your name" in pg.inner_text("#s1"))
@@ -250,6 +251,8 @@ with sync_playwright() as p:
     # Phone: nothing scrolls sideways, buttons are big enough to tap, compare has tabs.
     ctx, ph = page_for(b, 390, 844, mobile=True)
     ph.goto(SITE); ph.evaluate("localStorage.clear()"); ph.goto(SITE); ph.wait_for_timeout(400)
+    ok("phone: no sideways scrolling on Home", ph.evaluate(NO_SIDEWAYS))
+    ph.click('[data-home-go="1"]')
     ok("phone: no sideways scrolling on step 1", ph.evaluate(NO_SIDEWAYS))
     ok("phone: buttons are at least 40px tall", not ph.evaluate(SMALL_TARGETS), ph.evaluate(SMALL_TARGETS))
     sign_in(ph)

@@ -52,6 +52,8 @@ with sync_playwright() as p:
     ctx, pg = page_for(b, 1440, 950)
     urllib.request.urlopen("http://127.0.0.1:9300/reset").read()
     pg.goto(SITE); pg.evaluate("localStorage.clear()"); pg.reload(); pg.wait_for_timeout(600)
+    ok("a first visit opens on Home with a way to start and a how-to video", pg.is_visible("#p0") and pg.is_visible('[data-home-go="1"]') and pg.get_attribute("#helpVideo", "target") == "_blank")
+    pg.click('[data-home-go="1"]')
 
     # First visit: the promise, what happens next, what it won't do, and an example page instead of a blank one.
     ok("a first visit opens with what the tool does", pg.is_visible("#intro") and "strongest true resume" in pg.inner_text("#intro") and pg.is_visible("#after") and "What it won't do" in pg.inner_text("#after"))

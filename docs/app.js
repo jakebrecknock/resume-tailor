@@ -1397,7 +1397,7 @@ document.addEventListener("keydown", e => {
 
 /* ================= start ================= */
 $("paste").value = S.text || ""; $("major").value = S.major || ""; $("fixBox").hidden = !S.resume;
-{ const m = location.hash.match(/^#step-([1-4])$/), want = location.hash === "#home" ? 0 : m ? +m[1] : S.resume ? 0 : 1; go(canGo(want) ? want : S.resume ? 0 : 1, { replace: true }); }
+{ const m = location.hash.match(/^#step-([1-4])$/), want = location.hash === "#home" ? 0 : m ? +m[1] : /^#login/.test(location.hash) ? S.step : 0; go(canGo(want) ? want : 0, { replace: true }); }
 renderAccount();
 (async () => {
   if (/YOUR-SUBDOMAIN/.test(API_BASE)) { setMsg(ERR.not_configured, true); return; }
