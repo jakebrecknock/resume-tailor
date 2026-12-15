@@ -2,6 +2,7 @@
 Start first: node tests/e2e/mocks.mjs ; cd docs && python3 -m http.server 8000 ; cd worker && npx wrangler dev --port 8787
 (copy tests/e2e/dev.vars.example to worker/.dev.vars and run `npx wrangler d1 migrations apply resume-tailor --local` once).
 Run: python3 tests/e2e/e2e.py   (set PDFJS_DIR to a local pdfjs-dist/build folder if cdnjs is unreachable)"""
+import datetime as _dt
 import os, json, sys, zipfile, io, urllib.request, urllib.error
 from playwright.sync_api import sync_playwright
 
@@ -114,7 +115,7 @@ with sync_playwright() as p:
     ok("hand editor reorders bullets", st["resume"]["sections"][1]["entries"][0]["bullets"][1] == _first)
     pg.click("#editBase")
     with pg.expect_download() as d: pg.click("#basePdf")
-    ok("base resume PDF downloads", d.value.suggested_filename.endswith("_Resume.pdf"))
+    ok("base resume PDF downloads", d.value.suggested_filename == "Resume - Rivera, Alex.pdf", d.value.suggested_filename)
 
     # Step 2: record
     pg.click("#to2"); pg.click("#getSkills"); pg.wait_for_selector('[data-k="Teamwork"]')
@@ -134,11 +135,18 @@ with sync_playwright() as p:
     ok("the gap report opens with a plain match count", pg.inner_text("#gapOut .match") == "Matches 1 of 1 required and 0 of 1 preferred qualifications.", pg.inner_text("#gapOut .match"))
     gtxt = pg.inner_text("#gapOut")
     ok("things Claude wrongly called missing are moved to matched", "moved them to matched" in gtxt and "Python programming" in gtxt and "Excel" in gtxt and "Skills (Tools)" in gtxt and "on your record" in pg.inner_text("#gapOut .wit").lower(), gtxt[:600])
+    # Requirements about the person: shown apart from the resume, compared with Application details, never blocking.
+    ok("the posting's age and work rules are shown apart from the resume", "Requirements about you" in pg.inner_text("#gapOut") and pg.is_visible("#gBirth") and pg.locator('#gapOut [data-elig="workUS"]').count() == 1)
+    pg.fill("#gBirth", "%d-03-01" % (_dt.date.today().year - 16)); pg.wait_for_selector("#gapOut .elig-no")
+    ok("too young for a job says plainly it's not a fit because of age", "Not a fit because of age" in pg.inner_text("#gapOut .elig-no") and "at least 18" in pg.inner_text("#gapOut .elig-no"), pg.inner_text("#gapOut .elig-no"))
+    pg.check('#gapOut [data-elig="workUS"]')
+    ok("checking work authorization is saved for every job", pg.evaluate("JSON.parse(localStorage.getItem('resumeTailor.v1')).elig.workUS") is True)
     ok("only real questions are asked", pg.locator("[data-yn]").count() == 2)
     pg.click('[data-yn="0"][data-v="1"]')
     ok("saying where is optional when confirming", pg.is_enabled("#tailor"))
     pg.fill('[data-aev="0"]', "Solar Cart team")
     pg.fill('[data-strong="0"]', "It flagged about 6 hours of downtime a week")
+    ok("not meeting an age rule doesn't stop tailoring", pg.is_enabled("#tailor") and pg.is_visible("#gapOut .elig-no"))
     pg.click("#tailor"); pg.wait_for_selector("#dlTex", timeout=20000)
 
     # Step 4: result
@@ -178,7 +186,7 @@ with sync_playwright() as p:
     with pg.expect_download() as d: pg.click("#dlDocx")
     import zipfile as _zf
     dx = _zf.ZipFile(d.value.path()); doc = dx.read("word/document.xml").decode()
-    ok("the resume downloads as a Word file", d.value.suggested_filename.endswith("_Resume.docx") and "Northfield Manufacturing" in doc and "word/numbering.xml" in dx.namelist(), d.value.suggested_filename)
+    ok("the resume downloads as a Word file", d.value.suggested_filename == "Resume - Rivera, Alex.docx" and "Northfield Manufacturing" in doc and "word/numbering.xml" in dx.namelist(), d.value.suggested_filename)
     # Cover letter: written from the record, checked, editable, downloadable.
     pg.fill("#coverTo", "Jordan Lee"); pg.click("#coverBtn"); pg.wait_for_selector("#cvGreet", timeout=20000)
     cv = pg.inner_text("#cvChecks")
@@ -197,7 +205,7 @@ with sync_playwright() as p:
     with pg.expect_download() as d: pg.click("#cvTex")
     ok("the letter downloads as .tex in the picked layout", "Dear Hiring Manager" in open(d.value.path()).read() and "{charter}" in open(d.value.path()).read())
     with pg.expect_download() as d: pg.click("#cvPdf")
-    ok("the letter downloads as a PDF", d.value.suggested_filename.endswith("_Cover_Letter.pdf") and "COMPILE_TEX letter" in open(os.path.join(HERE, "calls.log")).read())
+    ok("the letter downloads as a PDF", d.value.suggested_filename == "Acme Cover Letter - Rivera, Alex.pdf" and "COMPILE_TEX letter" in open(os.path.join(HERE, "calls.log")).read())
     pg.check('#resOut input[value="jake"]'); wait_js(pg, "document.getElementById('s4').textContent.startsWith('PDF ready')", 20000)
     # Links worth adding for this job: suggested from the posting, never filled in for you.
     ok("the result has the contact spot too", pg.is_visible("#ctBox4") and pg.locator("#ctBox4 [data-ctext]").count() == 4)
@@ -240,7 +248,8 @@ with sync_playwright() as p:
     ok("the base resume card shows the person's resume and a page thumbnail", "Alex J. Rivera" in pg.inner_text("#hBase") and pg.locator("#hBase .base-thumb .sheet").count() == 1 and "Northfield" in pg.inner_text("#hBase .base-thumb"))
     ok("on a laptop the base resume card is visible without scrolling", pg.evaluate("document.querySelector('.hbase').getBoundingClientRect().top < innerHeight / 2"))
     with pg.expect_download() as d: pg.click("#baseTexHome")
-    ok("the base resume downloads as .tex from home", d.value.suggested_filename.endswith("_Resume.tex") and "Northfield" in open(d.value.path()).read())
+    ok("the base resume downloads as .tex from home", d.value.suggested_filename == "Resume - Rivera, Alex.tex" and "Northfield" in open(d.value.path()).read())
+    ok("Home shows the application details to check once", pg.is_checked('#hApp [data-elig="workUS"]') and not pg.is_checked('#hApp [data-elig="license"]') and pg.inner_text("#hAge") in ("Age 15", "Age 16"), pg.inner_text("#hApp")[:200])
     pg.click('#hBase [data-home-go="1"]'); ok("Edit base resume goes to step 1", pg.is_visible("#p1")); pg.click("#homeLink"); pg.wait_for_selector("#p0:not([hidden])")
     past = pg.inner_text("#pastList")
     ok("home lists the resume just made", "Manufacturing Engineering Intern" in past and "Acme" in past and pg.locator("#pastList .past-row").count() == 1, past)
@@ -267,7 +276,7 @@ with sync_playwright() as p:
     srv = pg.evaluate("(async () => (await (await fetch('http://127.0.0.1:8787/api/me/resumes', { headers: { Authorization: 'Bearer ' + localStorage.getItem('resumeTailor.token') } })).json()))()")
     ok("a saved resume can be renamed, and the new name is saved to the account", pg.inner_text("#pastList .past-main b") == "Acme summer internship" and srv["items"][0]["title"] == "Acme summer internship", (pg.inner_text("#pastList"), srv["items"][0].get("title")))
     with pg.expect_download() as d: pg.click("#pastList [data-tex]")
-    ok("a past resume downloads as .tex from home", d.value.suggested_filename.endswith("_Acme.tex"), d.value.suggested_filename)
+    ok("a past resume downloads as .tex from home", d.value.suggested_filename == "Resume - Rivera, Alex.tex", d.value.suggested_filename)
     pg.click("#pastList [data-open]"); pg.wait_for_selector("#dlTex")
     # Tracking applications: status, date and note, saved to the account.
     pg.click("#homeLink"); pg.wait_for_selector("#p0:not([hidden])")
@@ -307,6 +316,7 @@ with sync_playwright() as p:
     sign_in(pg2); pg2.wait_for_timeout(800)
     st = json.loads(pg2.evaluate("localStorage.getItem('resumeTailor.v1')"))
     pg2.keyboard.press("h"); pg2.wait_for_selector("#p0:not([hidden])")
+    ok("application details follow the user to a new device", st.get("elig", {}).get("workUS") is True and bool(st.get("elig", {}).get("birth")), st.get("elig"))
     ok("past resumes follow the user to a new device", pg2.locator("#pastList .past-row").count() >= 1 and "Acme" in pg2.inner_text("#pastList"), pg2.inner_text("#pastList")[:200])
     n_before = pg2.locator("#pastList .past-row").count()
     pg2.click("#pastList [data-del]"); ok("delete asks for a second press", "Press again" in pg2.inner_text("#pastList"))
@@ -363,11 +373,16 @@ with sync_playwright() as p:
     ok("resending too soon is refused with a wait time", True)
     pg4.fill("#codeIn", code); wait_js(pg4, "document.getElementById('acctBtn').textContent !== 'Sign in'", timeout=10000)
     ok("a new email account is asked for a name before anything else", pg4.is_visible("#nameIn") and pg4.is_visible("#acct"))
+    ok("sign-up says why it asks for a birthday", "used only to warn you" in pg4.inner_text("#birthWhy") and "never put on a resume" in pg4.inner_text("#birthWhy").lower())
+    pg4.fill("#nameIn", "Morgan Lee"); pg4.click("#nameSave"); wait_js(pg4, "/birthday/.test(document.getElementById('nameMsg').textContent)", 5000)
+    ok("sign-up needs a birthday", "Add your birthday" in pg4.inner_text("#nameMsg"))
+    pg4.fill("#nameBirth", "2004-05-06")
     for bad, want in [("x", "in letters"), ("Alex99", "in letters"), ("www.spam.com", "in letters"), ("Big Fuck", "isn't allowed"), ("Admin", "isn't allowed")]:
         pg4.fill("#nameIn", bad); pg4.click("#nameSave"); wait_js(pg4, "/letters|allowed/.test(document.getElementById('nameMsg').textContent)", 5000)
         ok("bad name refused: " + bad, want in pg4.inner_text("#nameMsg"), pg4.inner_text("#nameMsg"))
         pg4.evaluate("document.getElementById('nameMsg').textContent = ''")
     pg4.fill("#nameIn", "  Morgan   Lee "); pg4.click("#nameSave"); wait_js(pg4, "document.getElementById('acctBtn').textContent === 'Morgan'", 5000)
+    ok("the birthday is kept as application details", pg4.evaluate("JSON.parse(localStorage.getItem('resumeTailor.v1')).elig.birth") == "2004-05-06")
     ok("signed in with an email code once the name is saved", not pg4.is_visible("#acct"))
     tok4 = pg4.evaluate("localStorage.getItem('resumeTailor.token')")
     def patch_name(nm):

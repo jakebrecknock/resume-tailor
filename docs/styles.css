@@ -300,6 +300,13 @@ pre.tex { max-height: 320px; overflow: auto; background: var(--card); color: var
 .home-sum:empty { display: none; }
 #p0 > * { max-width: 980px; }
 .hsec { margin-top: 56px; }
+.app-birth { padding: 14px 0 4px; }
+.app-birth .row { align-items: center; margin-top: 6px; }
+.elig { list-style: none; padding: 0; margin: 10px 0 0; }
+.elig > li { display: grid; gap: 4px; padding: 12px 0; border-top: 1px solid var(--rule-2); }
+.elig .toggle { padding: 0; border: 0; }
+.warn.elig-no { margin: 16px 0 0; }
+.warn.elig-no p { margin: 6px 0 0; }
 .hsec > h3, .hbase > h3 { padding-bottom: 12px; margin-bottom: 0; border-bottom: 1px solid var(--ink); justify-content: space-between; }
 .hsec > .hint.small, .hsec > p.hint { margin: 12px 0 14px; }
 .hres { margin-top: 8px; }

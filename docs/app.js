@@ -13,12 +13,14 @@ import { EXAMPLE, EXAMPLE_MARKS } from "./example.js";
 import { MAX_LINES, MAX_LINKS, KINDS as CONTACT_KINDS, PLACEHOLDER, isLink, contactCounts, missingBasics, suggestLinks, contactUrl } from "./contact.js";
 import { mountEditor, tidy, blankResume } from "./editor.js";
 import { API_BASE } from "./config.js";
+import { resumeFile, letterFile } from "./filenames.js";
+import { DETAILS, ageOn, eligibilityNotes } from "./eligibility.js";
 
 /* ================= state ================= */
 // The record (resume, verified skills, added experience, confirmed details) is the core of the tool.
 // It lives in this browser, and for signed-in users with "Remember my profile" on, on the server too.
 const KEY = "resumeTailor.v1", TOKEN = "resumeTailor.token";
-const blank = () => ({ step: 1, major: "", text: "", resume: null, groups: null, checks: {}, verified: [], bank: [], facts: [], job: "", gap: null, answers: {}, strong: {}, result: null, profileAt: 0, serverAt: 0, history: [], undo: [], redo: [], spellIgnore: [] });
+const blank = () => ({ step: 1, major: "", text: "", resume: null, groups: null, checks: {}, verified: [], bank: [], facts: [], job: "", gap: null, answers: {}, strong: {}, result: null, profileAt: 0, serverAt: 0, history: [], undo: [], redo: [], spellIgnore: [], elig: {} });
 let S = blank();
 try { const raw = localStorage.getItem(KEY); if (raw) S = { ...blank(), ...JSON.parse(raw) }; } catch {}
 delete S.site; if (!(S.step >= 0 && S.step <= 4)) S.step = 1; // older saves
@@ -180,7 +182,7 @@ function signedOut() { token = null; me = null; try { localStorage.removeItem(TO
 async function pushProfile() {
   if (!me || !me.user.cloudSave) return;
   try {
-    const r = await api("/api/me/data", { method: "PUT", body: { base: S.serverAt || 0, resume: S.resume, verified: S.verified, bank: S.bank, facts: S.facts } });
+    const r = await api("/api/me/data", { method: "PUT", body: { base: S.serverAt || 0, resume: S.resume, verified: S.verified, bank: S.bank, facts: S.facts, elig: S.elig || {} } });
     S.serverAt = r.updatedAt; save(false);
   } catch (e) {
     if (e.code === "stale") { await loadServerProfile(await api("/api/me/data").catch(() => null), "Your profile was changed on another device, so that copy is loaded here. Your last change on this device wasn't saved; Undo brings back the resume as it was."); return; }
@@ -190,7 +192,7 @@ async function pushProfile() {
 function loadServerProfile(d, msg) {
   if (!d || !d.updatedAt) return;
   if (d.resume) { S.resume = d.resume; noteBase("loading your saved copy"); }
-  S.verified = d.verified || []; S.bank = d.bank || []; S.facts = d.facts || [];
+  S.verified = d.verified || []; S.bank = d.bank || []; S.facts = d.facts || []; S.elig = d.elig || {};
   for (const v of S.verified) S.checks[v.skill] = { on: true, ev: v.where };
   S.profileAt = S.serverAt = d.updatedAt; save(false);
   setMsg(msg);
@@ -199,7 +201,7 @@ function loadServerProfile(d, msg) {
 async function pullProfile() {
   try {
     const d = await api("/api/me/data");
-    const localEmpty = !S.resume && !S.verified.length && !S.bank.length;
+    const localEmpty = !S.resume && !S.verified.length && !S.bank.length && !Object.keys(S.elig || {}).length;
     if (d.updatedAt && (localEmpty || d.updatedAt > (S.profileAt || 0))) loadServerProfile(d, "Loaded your saved profile.");
     else if (!localEmpty) { S.serverAt = d.updatedAt || 0; pushProfile(); }
   } catch {}
@@ -315,16 +317,20 @@ function renderAccount() {
   }
   const u = me.user, use = me.usage;
   if (!u.name) {
-    b.innerHTML = "<form class='email-form' id='nameForm' novalidate><p><b>One more step: what's your name?</b></p><p class='dim small'>It labels your account" + (u.email ? " (" + h(u.email) + ")" : "") + ". It isn't added to any resume.</p>" +
-      "<label class='f' for='nameIn'>Your name</label><div class='email-row'><input type='text' id='nameIn' autocomplete='name' maxlength='60' placeholder='e.g. Alex Rivera' required><button class='btn btn-solid' type='submit' id='nameSave'>Save name</button></div>" +
+    b.innerHTML = "<form class='email-form' id='nameForm' novalidate><p><b>One more step: your name and birthday</b></p><p class='dim small'>Your name labels your account" + (u.email ? " (" + h(u.email) + ")" : "") + ". It isn't added to any resume.</p>" +
+      "<label class='f' for='nameIn'>Your name</label><input type='text' id='nameIn' autocomplete='name' maxlength='60' placeholder='e.g. Alex Rivera' required>" +
+      "<label class='f' for='nameBirth'>Your birthday</label>" + birthInput("nameBirth", " required aria-describedby='birthWhy'") + "<p class='dim small' id='birthWhy'>Why we ask: " + h(BDAY_WHY) + " You can change it any time under Application details on Home.</p>" +
+      "<div class='row'><button class='btn btn-solid' type='submit' id='nameSave'>Save</button></div>" +
       "<p class='status' id='nameMsg' role='status' aria-live='polite'></p></form><div class='row'><button class='btn' id='logoutBtn' type='button'>Sign out</button></div>";
     const nameMsg = (t, bad) => { $("nameMsg").className = "status" + (bad ? " err" : ""); $("nameMsg").textContent = t; };
     $("nameForm").onsubmit = async e => {
       e.preventDefault();
       const name = $("nameIn").value.replace(/\s+/g, " ").trim();
       if (name.length < 2 || name.length > 60 || !/^[\p{L}\p{M}][\p{L}\p{M}' .\u2019-]*$/u.test(name)) { nameMsg(ERR.name_invalid, true); $("nameIn").focus(); return; }
+      const birth = $("nameBirth").value;
+      if (ageOn(birth) == null) { nameMsg("Add your birthday. It's only used to check age requirements in job postings.", true); $("nameBirth").focus(); return; }
       $("nameSave").disabled = true; nameMsg("Saving...");
-      try { me = await api("/api/me", { method: "PATCH", body: { name } }); renderAccount(); setMsg("Thanks, " + me.user.name.split(" ")[0] + ". You're signed in."); $("acct").close(); }
+      try { me = await api("/api/me", { method: "PATCH", body: { name } }); setElig({ birth }); renderAccount(); setMsg("Thanks, " + me.user.name.split(" ")[0] + ". You're signed in."); $("acct").close(); }
       catch (er) { $("nameSave").disabled = false; nameMsg(ERR[er.code] || ERR.upstream_error, true); $("nameIn").focus(); }
     };
     $("logoutBtn").onclick = async () => { try { await api("/auth/logout", { method: "POST" }); } catch {} signedOut(); $("acct").close(); };
@@ -334,6 +340,7 @@ function renderAccount() {
   const METHOD = { email: "Email code", google: "Google", github: "GitHub" };
   b.innerHTML = "<p><b>" + h(u.name || u.email || "Signed in") + "</b><br><span class='dim'>" + (u.name ? h(u.email) + "<br>" : "") + "Signs in with " + h((u.methods || [u.provider]).map(m => METHOD[m] || m).join(", ")) + "</span></p>" +
     (use.limit ? "<p>Tailored resumes this month: <b>" + use.used + " of " + use.limit + "</b></p><div class='meter' aria-hidden='true'><span style='width:" + pct + "%'></span></div><p class='dim small'>Resets " + h(new Date(use.resetsAt).toLocaleDateString(undefined, { month: "long", day: "numeric", timeZone: "UTC" })) + ".</p>" : "<p>Plan: <b>unlimited</b></p>") +
+    "<label class='f' for='acctBirth'>Birthday</label>" + birthInput("acctBirth", " aria-describedby='acctBirthWhy'") + "<p class='dim small' id='acctBirthWhy'>" + h(BDAY_WHY) + "</p>" +
     "<label class='toggle'><input type='checkbox' id='cloudSave'" + (u.cloudSave ? " checked" : "") + "><span><b>Remember my profile</b><br><span class='dim small'>Keeps your resume, verified skills, added experience and confirmed details on your account so every resume builds on them, on any device. Turning this off deletes them from the server.</span></span></label>" +
     "<div class='row'><button class='btn' id='exportBtn' type='button'>Download my data</button><button class='btn' id='logoutBtn' type='button'>Sign out</button>" + (u.admin ? "<a class='btn' href='admin.html'>Admin</a>" : "") + "</div>" +
     "<p style='margin-top:22px'><button class='linkish danger' id='deleteBtn' type='button'>Delete my account</button></p>";
@@ -439,7 +446,25 @@ async function showPdf(blob, label) {
   return doc.numPages;
 }
 const saveBlob = (blob, name) => { const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); };
-const fileBase = () => ((S.resume && S.resume.name ? S.resume.name.replace(/[^A-Za-z0-9 _-]/g, "").trim().replace(/\s+/g, "_") : "") || "resume");
+/* ================= application details ================= */
+const BDAY_WHY = "Some jobs only hire people who are 16 or 18 and older. Your birthday is used only to warn you when a posting has an age requirement you don't meet. It's never put on a resume, sent to Claude or shared.";
+const birthInput = (id, extra = "") => '<input type="date" id="' + id + '" data-ebirth max="' + todayISO() + '" value="' + h((S.elig || {}).birth || "") + '"' + extra + ">";
+// Saved with the profile, so the details follow the person to every device and every future job.
+function setElig(patch) {
+  const e = { ...(S.elig || {}), ...patch };
+  for (const k of Object.keys(e)) if (!e[k]) delete e[k];
+  S.elig = e; save(true);
+}
+document.addEventListener("change", e => {
+  const t = e.target;
+  if (t.dataset.elig) setElig({ [t.dataset.elig]: t.checked });
+  else if (t.hasAttribute("data-ebirth") && t.id !== "nameBirth") {
+    if (t.value && ageOn(t.value) == null) { setMsg("That birthday isn't a past date. Check the year.", true); return; }
+    setElig({ birth: t.value }); setMsg(t.value ? "Birthday saved. You're " + ageOn(t.value) + "." : "Birthday removed.");
+  } else return;
+  if (S.step === 0) renderHome();
+  if (S.step === 3) renderGap();
+});
 /* ================= steps ================= */
 const NAMES = ["Resume", "Record", "Job", "Result"];
 function canGo(n) { return n === 0 || n === 1 || (n === 2 && !!S.resume) || (n === 3 && !!S.resume && S.verified.length > 0) || (n === 4 && !!S.result); }
@@ -515,7 +540,6 @@ $("pastList").addEventListener("input", e => {
   clearTimeout(notePush); notePush = setTimeout(() => pushResume(it), 800);
 });
 $("pastStatus").addEventListener("change", renderHome);
-const pastFile = it => (it.company || it.title || it.role || it.jobLine || "").replace(/[^A-Za-z0-9]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 40);
 const newId = () => "r" + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
 function remember() {
   const R = S.result; if (!R) return;
@@ -561,8 +585,13 @@ function renderHome() {
       '<div class="row undo-row"><button class="btn" id="undo0" type="button" data-undo="-1">Undo</button><button class="btn" id="redo0" type="button" data-undo="1">Redo</button></div></div></div>';
     $("basePdfHome").onclick = () => { tidy(S.resume); pdfButton($("basePdfHome"), S.resume, $("s0"), "Your base resume (PDF)"); };
     mountContact("0");
-    $("baseTexHome").onclick = () => saveBlob(new Blob([buildTex(tidy(JSON.parse(J(S.resume))))], { type: "application/x-tex" }), fileBase() + "_Resume.tex");
+    $("baseTexHome").onclick = () => saveBlob(new Blob([buildTex(tidy(JSON.parse(J(S.resume))))], { type: "application/x-tex" }), resumeFile(S.resume.name) + ".tex");
   } else $("hBase").innerHTML = '<p class="dim">You haven\'t added your resume yet. Start there: it becomes the base every tailored resume is built from.</p>';
+
+  // Application details: birthday (age stays current) and the yes/no questions forms ask
+  const age = ageOn((S.elig || {}).birth);
+  $("hApp").innerHTML = '<div class="app-birth"><label class="f" for="hBirth">Birthday</label><div class="row">' + birthInput("hBirth", ' aria-describedby="hBirthWhy"') + '<span class="dim" id="hAge">' + (age != null ? "Age " + age : "Not added") + '</span></div><p class="dim small" id="hBirthWhy">' + h(BDAY_WHY) + "</p></div>" +
+    DETAILS.map(d => '<label class="toggle"><input type="checkbox" data-elig="' + d.key + '"' + ((S.elig || {})[d.key] ? " checked" : "") + "><span>" + h(d.label) + "</span></label>").join("");
 
   // Resumes you've tailored, filed by job and company, with where each application stands
   const hist = S.history || [];
@@ -625,7 +654,7 @@ $("pastList").addEventListener("click", e => {
   const o = e.target.closest("[data-open]"), t = e.target.closest("[data-tex]"), d = e.target.closest("[data-del]"), r = e.target.closest("[data-ren]");
   if (r) { const f = $("pastList").querySelector('[data-renform="' + r.dataset.ren + '"]'); f.hidden = !f.hidden; if (!f.hidden) f.querySelector("input").select(); return; }
   if (o) openPast(o.dataset.open);
-  if (t) { const it = S.history.find(x => x.id === t.dataset.tex); if (it) saveBlob(new Blob([buildTex(tidy(JSON.parse(J(it.resume))))], { type: "application/x-tex" }), fileBase() + "_Resume" + (pastFile(it) ? "_" + pastFile(it) : "") + ".tex"); }
+  if (t) { const it = S.history.find(x => x.id === t.dataset.tex); if (it) saveBlob(new Blob([buildTex(tidy(JSON.parse(J(it.resume))))], { type: "application/x-tex" }), resumeFile(it.resume && it.resume.name) + ".tex"); }
   if (d) { if (!d.dataset.sure) { d.dataset.sure = "1"; d.textContent = "Press again to delete"; return; } deletePast(d.dataset.del); }
 });
 $("hSkillAdd").addEventListener("click", () => {
@@ -737,7 +766,7 @@ $("fixBtn").addEventListener("click", async () => {
 });
 async function pdfButton(btn, resume, statusEl, label) {
   btn.disabled = true; statusEl.className = "status"; statusEl.textContent = "Making your PDF...";
-  try { const blob = await compilePdf(resume); await showPdf(blob, label); saveBlob(blob, fileBase() + "_Resume.pdf"); statusEl.textContent = "PDF downloaded."; return blob; }
+  try { const blob = await compilePdf(resume); await showPdf(blob, label); saveBlob(blob, resumeFile(resume.name) + ".pdf"); statusEl.textContent = "PDF downloaded."; return blob; }
   catch (e) { statusEl.className = "status err"; statusEl.textContent = e && e.code === "login_required" ? ERR.login_required : e && e.code === "compile_failed" ? "The PDF didn't compile. Download the .tex and open it in Overleaf instead." : "Couldn't make the PDF right now. Try again in a minute."; return null; }
   finally { btn.disabled = false; }
 }
@@ -965,7 +994,15 @@ function renderGap() {
   const warn = checkGap(S.resume, { ...g, matched: (g.matched || []).filter(m => !movedSet.has(m.item)) }, S.bank, S.verified);
   const yesNow = (g.possibly_true || []).filter(q => S.answers[q.item] && S.answers[q.item].yes).map(q => ({ item: q.item }));
   const mt = matchText(matchSummary(g, { yes: yesNow, resume: S.resume, bank: S.bank, verified: S.verified, facts: S.facts }));
-  $("gapOut").innerHTML = (g.role || g.company ? "<p><b>" + h([g.role, g.company].filter(Boolean).join(" at ")) + "</b></p>" : "") + (mt ? '<p class="match">' + h(mt) + ".</p>" : "") + ((g.not_true || []).length ? '<span class="tally-no">' + g.not_true.length + " not true yet: stays off</span>" : "") +
+  // Hard requirements about the person (age, work authorization...): pointed out, never blocking.
+  const notes = eligibilityNotes(g.eligibility, S.elig);
+  const eRow = n => n.kind === "age"
+    ? '<li><b>' + h(n.text) + '</b><span class="dim small">' + (n.state === "ok" ? "You meet this: you're " + n.age + "." : n.state === "no" ? "You're " + n.age + ", so you don't meet this." : '<label for="gBirth">Add your birthday to check this:</label> ' + birthInput("gBirth")) + "</span></li>"
+    : n.key ? '<li><label class="toggle"><input type="checkbox" data-elig="' + n.key + '"' + (n.state === "ok" ? " checked" : "") + "><span><b>" + h(n.text) + '</b><br><span class="dim small">' + h(n.label) + (n.state === "ok" ? ". Saved for every job." : ": check it if true. It's saved for every future job.") + "</span></span></label></li>"
+    : "<li><b>" + h(n.text) + '</b><span class="dim small">Check this yourself before you apply.</span></li>';
+  const eligHTML = notes.filter(n => n.state === "no").map(n => '<div class="warn elig-no"><b>Not a fit because of age.</b><p>The posting says "' + h(n.text) + '": you must be at least ' + n.min_age + ", and you're " + n.age + ". You can still make a resume for it if you want to.</p></div>").join("") +
+    (notes.length ? '<section class="gsec gsec-elig"><h3>Requirements about you</h3><p class="dim small">About you, not your resume. Checked against your Application details on Home.</p><ul class="elig">' + notes.map(eRow).join("") + "</ul></section>" : "");
+  $("gapOut").innerHTML = (g.role || g.company ? "<p><b>" + h([g.role, g.company].filter(Boolean).join(" at ")) + "</b></p>" : "") + eligHTML + (mt ? '<p class="match">' + h(mt) + ".</p>" : "") + ((g.not_true || []).length ? '<span class="tally-no">' + g.not_true.length + " not true yet: stays off</span>" : "") +
     (qs ? '<section class="gsec gsec-ask"><h3><span class="dot maybe" aria-hidden="true"></span><span>Answer these first</span> <span class="tag req">Required</span></h3><p class="dim small">Say yes only if it\'s true. A no keeps it off your resume.</p>' + qs + "</section>" : "") +
     '<section class="gsec"><h3><span class="dot miss" aria-hidden="true"></span>Missing: won\'t be added</h3>' + list(g.not_true, m => '<li class="wrow no"><span><b>' + h(m.item) + '</b><span class="how-to">How to build it: ' + h(m.how_to_build) + '</span></span><span class="wit no"><span class="wit-k">Not on your record</span><span class="wit-v">Stays off</span></span></li>') + "</section>" +
     '<section class="gsec"><h3><span class="dot ok" aria-hidden="true"></span>Matched</h3>' + list(g.matched, m => { const unsure = warn.some(w => w.text === m.item);
@@ -1117,12 +1154,12 @@ function renderResult() {
     '<p class="small dim" style="margin-top:16px">To edit it yourself: on <a href="https://www.overleaf.com/project" target="_blank" rel="noopener">overleaf.com</a>, choose New Project, then Upload Project, and pick the .zip.</p>';
   const tex = () => buildTex(tidy(R.resume), { template: R.template || "jake" });
   $("texOut").textContent = tex();
-  $("dlDocx").onclick = () => saveBlob(resumeDocx(tidy(R.resume), { template: R.template || "jake" }), fileBase() + "_Resume.docx");
+  $("dlDocx").onclick = () => saveBlob(resumeDocx(tidy(R.resume), { template: R.template || "jake" }), resumeFile(R.resume.name) + ".docx");
   $("tplBox").onchange = e => { const r = e.target.closest('input[name="tpl"]'); if (!r) return; R.template = r.value; save(false); remember(); $("texOut").textContent = tex(); makePdf(R); };
   wireCover(R); spellInto("resSpell", R.resume, "result"); mountContact("4");
-  $("dlPdf").onclick = () => { if (pdfBlob) saveBlob(pdfBlob, fileBase() + "_Resume.pdf"); };
-  $("dlTex").onclick = () => saveBlob(new Blob([tex()], { type: "application/x-tex" }), fileBase() + "_Resume.tex");
-  $("dlZip").onclick = () => saveBlob(zipFiles([{ name: "main.tex", text: tex() }]), fileBase() + "_Resume_Overleaf.zip");
+  $("dlPdf").onclick = () => { if (pdfBlob) saveBlob(pdfBlob, resumeFile(R.resume.name) + ".pdf"); };
+  $("dlTex").onclick = () => saveBlob(new Blob([tex()], { type: "application/x-tex" }), resumeFile(R.resume.name) + ".tex");
+  $("dlZip").onclick = () => saveBlob(zipFiles([{ name: "main.tex", text: tex() }]), resumeFile(R.resume.name) + " (Overleaf).zip");
   $("copyTex").onclick = async () => { try { await navigator.clipboard.writeText(tex()); $("copyMsg").textContent = "Copied."; } catch { $("copyMsg").textContent = "Couldn't copy. Use Download .tex."; } };
   $("editRes").onclick = () => {
     const box = $("resEditor"), open = box.hidden;
@@ -1192,12 +1229,12 @@ function wireCover(R) {
   $("cvClose").oninput = e => { c.closing = e.target.value; edited(); };
   for (const ta of document.querySelectorAll("[data-cvp]")) ta.oninput = e => { c.paragraphs[+e.target.dataset.cvp] = e.target.value; edited(); };
   const tpl = () => R.template || "jake";
-  $("cvTex").onclick = () => saveBlob(new Blob([buildLetterTex(c, R.resume, { template: tpl(), date: longDate() })], { type: "application/x-tex" }), fileBase() + "_Cover_Letter.tex");
-  $("cvDocx").onclick = () => saveBlob(letterDocx(c, R.resume, { template: tpl(), date: longDate() }), fileBase() + "_Cover_Letter.docx");
+  $("cvTex").onclick = () => saveBlob(new Blob([buildLetterTex(c, R.resume, { template: tpl(), date: longDate() })], { type: "application/x-tex" }), letterFile(R.resume.name, (S.gap || {}).company) + ".tex");
+  $("cvDocx").onclick = () => saveBlob(letterDocx(c, R.resume, { template: tpl(), date: longDate() }), letterFile(R.resume.name, (S.gap || {}).company) + ".docx");
   $("cvCopy").onclick = async () => { try { await navigator.clipboard.writeText(letterText(c)); $("cvMsg").textContent = "Copied."; } catch { $("cvMsg").textContent = "Couldn't copy. Use Download Word."; } };
   $("cvPdf").onclick = async () => {
     const b = $("cvPdf"); b.disabled = true; $("cvMsg").textContent = "Making the PDF...";
-    try { const blob = await compilePdf(R.resume, { template: tpl(), letter: c, date: longDate() }); await showPdf(blob, "Cover letter (PDF)"); saveBlob(blob, fileBase() + "_Cover_Letter.pdf"); $("cvMsg").textContent = "PDF downloaded."; }
+    try { const blob = await compilePdf(R.resume, { template: tpl(), letter: c, date: longDate() }); await showPdf(blob, "Cover letter (PDF)"); saveBlob(blob, letterFile(R.resume.name, (S.gap || {}).company) + ".pdf"); $("cvMsg").textContent = "PDF downloaded."; }
     catch (e) { $("cvMsg").textContent = e && e.code === "too_long" ? "The letter runs past one page, even with tighter spacing. Cut a sentence or two and try again." : "Couldn't make the PDF right now. Download Word or .tex instead."; }
     finally { b.disabled = false; }
   };

@@ -140,13 +140,15 @@ Write a gap report so the student can see, before anything on their resume chang
  - "possibly_true": the record doesn't show it, but something in the record makes it plausible (a related course, a project that likely used it). Ask one short yes-or-no question the student can answer at a glance, naming the likely place from their record ("Did you use Tableau in your Data Science minor coursework?"). The page shows Yes and No buttons and asks where separately, so never ask "where", "how" or "what". Never assume the answer. Keep this list short, at most 6: put the items the posting cares about most here, merge close ones ("Excel or Google Sheets"), and treat soft skills like teamwork or communication as matched when a bullet shows them, instead of asking.
  - "not_true": nothing in the record points to it. Give one honest, specific way to build it: a kind of course, a small project, a certification or a club. Never suggest wording that implies they already have it.
 4. "strengthen": up to 3 questions that would make the entries most relevant to this job stronger by drawing out true specifics the record doesn't have yet: numbers (how many, how often, how much time or money), scope (who used it, how big the team was), tools, and results. One entry per question, named exactly as "heading, subheading". Never suggest an answer.
+5. "eligibility": the posting's hard requirements about the applicant rather than their skills, only where the posting states them as required: a minimum age; being authorized to work in a country; no visa sponsorship offered; a driver's license; reliable transportation; willingness to relocate; anything else of that kind (citizenship, a security clearance, a background check). For each give "kind" (one of "age", "work_authorization", "sponsorship", "drivers_license", "transportation", "relocation", "other"), "text" (the posting's own words) and, for "age" only, "min_age" (a number). Leave these out of every other list, and leave this list empty when the posting states none.
 
 Reply with only JSON:
 {"role": string, "company": string, "required": [string], "preferred": [string], "tools": [string], "keywords": [string],
  "matched": [{"item": string, "where": string}],
  "possibly_true": [{"item": string, "question": string}],
  "not_true": [{"item": string, "how_to_build": string}],
- "strengthen": [{"entry": string, "question": string}]}`
+ "strengthen": [{"entry": string, "question": string}],
+ "eligibility": [{"kind": string, "text": string, "min_age": number}]}`
   },
   tailor: {
     maxTokens: 24000, effort: "medium",

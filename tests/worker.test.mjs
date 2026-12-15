@@ -83,6 +83,19 @@ test("saving the record from an out-of-date page is refused, so another device's
   assert.deepEqual(saved.verified.map(v => v.skill), ["SolidWorks"]);
 });
 
+test("application details are saved with the profile, cleaned, and included in the export", async () => {
+  const DB = d1(), env = baseEnv(DB), u = await signedIn(DB);
+  const elig = { birth: "2008-02-29", workUS: true, license: false, relocate: "yes", admin: true, note: "<script>" };
+  assert.ok((await (await call(env, "/api/me/data", { method: "PUT", token: u.token, body: { base: 0, verified: [], bank: [], facts: [], resume: null, elig } })).json()).ok);
+  const saved = await (await call(env, "/api/me/data", { token: u.token })).json();
+  assert.deepEqual(saved.elig, { birth: "2008-02-29", workUS: true }, "only a real birthday and known answers set to true are kept");
+  assert.deepEqual((await (await call(env, "/api/me/export", { token: u.token })).json()).profile.applicationDetails, saved.elig);
+  for (const birth of ["2007-02-29", "2999-01-01", "1850-01-01", "01/02/2008"]) {
+    await call(env, "/api/me/data", { method: "PUT", token: u.token, body: { verified: [], bank: [], facts: [], resume: null, elig: { birth } } });
+    assert.equal((await (await call(env, "/api/me/data", { token: u.token })).json()).elig.birth, undefined, birth + " is not a real past birthday");
+  }
+});
+
 test("deleting an account removes every row kept for it, in one transaction", async () => {
   const DB = d1(), env = baseEnv(DB), u = await signedIn(DB), other = await signedIn(DB);
   for (const x of [u, other]) {

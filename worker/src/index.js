@@ -112,8 +112,8 @@ export default {
         return json(200, { ok: true });
       }
       if (path === "/api/me/data" && request.method === "GET") {
-        const d = await env.DB.prepare("SELECT verified, resume, bank, facts, updated_at FROM user_data WHERE user_id = ?").bind(user.id).first();
-        return json(200, d ? { verified: JSON.parse(d.verified), resume: JSON.parse(d.resume), bank: JSON.parse(d.bank), facts: JSON.parse(d.facts), updatedAt: d.updated_at } : { verified: [], resume: null, bank: [], facts: [], updatedAt: null });
+        const d = await env.DB.prepare("SELECT verified, resume, bank, facts, elig, updated_at FROM user_data WHERE user_id = ?").bind(user.id).first();
+        return json(200, d ? { verified: JSON.parse(d.verified), resume: JSON.parse(d.resume), bank: JSON.parse(d.bank), facts: JSON.parse(d.facts), elig: JSON.parse(d.elig || "{}"), updatedAt: d.updated_at } : { verified: [], resume: null, bank: [], facts: [], elig: {}, updatedAt: null });
       }
       if (path === "/api/me/data" && request.method === "PUT") {
         if (!user.cloud_save) return json(409, { error: "cloud_save_off" });
@@ -122,14 +122,15 @@ export default {
         const resume = JSON.stringify(body.resume && typeof body.resume === "object" ? cleanResume(body.resume) : null);
         const bank = JSON.stringify((Array.isArray(body.bank) ? body.bank.slice(0, 40) : []).map(cleanEntry));
         const facts = JSON.stringify((Array.isArray(body.facts) ? body.facts.slice(0, 200) : []).map(f => ({ about: s(f && f.about, 200), fact: s(f && f.fact, 600) })));
+        const elig = JSON.stringify(cleanElig(body.elig));
         if (verified.length + resume.length + bank.length + facts.length > 200_000) return json(413, { error: "too_large" });
         // A page that hasn't seen the newest saved copy (another device saved since) must load it first,
         // so an old open tab can't overwrite newer work. "base" is the updatedAt the page last saw.
         const cur = await env.DB.prepare("SELECT updated_at FROM user_data WHERE user_id = ?").bind(user.id).first();
         if (cur && body.base !== undefined && Number(body.base) !== cur.updated_at) return json(409, { error: "stale", updatedAt: cur.updated_at });
         const now = Date.now();
-        await env.DB.prepare("INSERT INTO user_data (user_id, verified, resume, bank, facts, updated_at) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(user_id) DO UPDATE SET verified = excluded.verified, resume = excluded.resume, bank = excluded.bank, facts = excluded.facts, updated_at = excluded.updated_at")
-          .bind(user.id, verified, resume, bank, facts, now).run();
+        await env.DB.prepare("INSERT INTO user_data (user_id, verified, resume, bank, facts, elig, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(user_id) DO UPDATE SET verified = excluded.verified, resume = excluded.resume, bank = excluded.bank, facts = excluded.facts, elig = excluded.elig, updated_at = excluded.updated_at")
+          .bind(user.id, verified, resume, bank, facts, elig, now).run();
         return json(200, { ok: true, updatedAt: now });
       }
       // ----- resumes the person has made (job postings are never stored) -----
@@ -156,14 +157,14 @@ export default {
         return json(200, { ok: true });
       }
       if (path === "/api/me/export" && request.method === "GET") {
-        const d = await env.DB.prepare("SELECT verified, resume, bank, facts, updated_at FROM user_data WHERE user_id = ?").bind(user.id).first();
+        const d = await env.DB.prepare("SELECT verified, resume, bank, facts, elig, updated_at FROM user_data WHERE user_id = ?").bind(user.id).first();
         const u = await env.DB.prepare("SELECT task, created_at FROM usage WHERE user_id = ? ORDER BY created_at").bind(user.id).all();
         const saved = await env.DB.prepare("SELECT data FROM saved_resumes WHERE user_id = ? ORDER BY updated_at DESC").bind(user.id).all();
         const reps = await env.DB.prepare("SELECT created_at, message, details, reply_to, status FROM reports WHERE user_id = ? ORDER BY created_at").bind(user.id).all();
         return json(200, {
           exportedAt: new Date().toISOString(),
           account: { provider: user.provider, email: user.email, name: user.name, plan: user.plan, rememberProfile: !!user.cloud_save, createdAt: new Date(user.created_at).toISOString() },
-          profile: d ? { verified: JSON.parse(d.verified), resume: JSON.parse(d.resume), experienceBank: JSON.parse(d.bank), confirmedDetails: JSON.parse(d.facts), updatedAt: new Date(d.updated_at).toISOString() } : null,
+          profile: d ? { verified: JSON.parse(d.verified), resume: JSON.parse(d.resume), experienceBank: JSON.parse(d.bank), confirmedDetails: JSON.parse(d.facts), applicationDetails: JSON.parse(d.elig || "{}"), updatedAt: new Date(d.updated_at).toISOString() } : null,
           savedResumes: (saved.results || []).map(x => JSON.parse(x.data)),
           problemReports: (reps.results || []).map(r => ({ at: new Date(r.created_at).toISOString(), message: r.message, details: r.details, replyTo: r.reply_to, status: r.status })),
           usage: (u.results || []).map(r => ({ task: r.task, at: new Date(r.created_at).toISOString() }))
@@ -195,6 +196,16 @@ export default {
 };
 
 // The record and every saved resume go; the account stays. One transaction.
+// Application details: a real past birthday and the known yes/no answers set to true. Anything else is dropped.
+const ELIG_KEYS = ["workUS", "noSponsor", "license", "transport", "relocate"];
+export function cleanElig(e) {
+  const o = {};
+  if (!e || typeof e !== "object") return o;
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(e.birth || ""), t = m && Date.UTC(+m[1], +m[2] - 1, +m[3]);
+  if (m && new Date(t).getUTCDate() === +m[3] && +m[1] >= 1900 && t <= Date.now()) o.birth = e.birth;
+  for (const k of ELIG_KEYS) if (e[k] === true) o[k] = true;
+  return o;
+}
 const clearData = (env, user) => env.DB.batch(["user_data", "saved_resumes"].map(t => env.DB.prepare("DELETE FROM " + t + " WHERE user_id = ?").bind(user.id)));
 
 const requireLogin = env => !!env.DB && env.REQUIRE_LOGIN !== "false";

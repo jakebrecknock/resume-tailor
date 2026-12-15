@@ -551,3 +551,43 @@ test("a blank left to fill in is flagged, a real bracket-free bullet is not", as
   t.sections[0].entries[0].bullets = ["Cleaned glassware"];
   assert.equal(checkTailored(orig, t, {}).filter(x => /blank was left/.test(x.msg)).length, 0);
 });
+
+// ---------- application details and download names ----------
+import { ageOn, eligibilityNotes, DETAILS } from "../docs/eligibility.js";
+import { lastFirst, resumeFile, letterFile } from "../docs/filenames.js";
+test("age comes from the birthday and goes up on the birthday itself", () => {
+  const day = new Date(2026, 11, 14);
+  assert.equal(ageOn("2008-12-14", day), 18);
+  assert.equal(ageOn("2008-12-15", day), 17, "the day before an 18th birthday is still 17");
+  assert.equal(ageOn("2010-01-01", day), 16);
+  assert.equal(ageOn("", day), null);
+  assert.equal(ageOn("2030-01-01", day), null, "a future birthday isn't an age");
+  assert.equal(ageOn("2008-13-01", day), null);
+});
+test("a posting's hard requirements are compared with the person's details, never blocking", () => {
+  const day = new Date(2026, 11, 14);
+  const reqs = [{ kind: "age", text: "Must be 18 or older", min_age: 18 }, { kind: "work_authorization", text: "Must be authorized to work in the US" },
+    { kind: "drivers_license", text: "Valid driver's license" }, { kind: "other", text: "Must pass a background check" }, { kind: "age", text: "" }];
+  const young = eligibilityNotes(reqs, { birth: "2009-06-01", workUS: true }, day);
+  assert.deepEqual(young.map(n => n.state), ["no", "ok", "ask", "info"], "an empty requirement is dropped");
+  assert.equal(young[0].age, 17); assert.equal(young[0].min_age, 18);
+  assert.equal(young[2].key, "license");
+  assert.deepEqual(eligibilityNotes(reqs, { birth: "2008-12-14" }, day).map(n => n.state), ["ok", "ask", "ask", "info"], "18 today meets 18+");
+  assert.equal(eligibilityNotes(reqs, {}, day)[0].state, "ask", "no birthday: ask for it");
+  assert.equal(eligibilityNotes([{ kind: "age", text: "Adults only", min_age: "lots" }], {}, day)[0].state, "info");
+  assert.deepEqual(eligibilityNotes(null), []);
+  assert.equal(new Set(DETAILS.map(d => d.kind)).size, DETAILS.length);
+});
+test("downloads are named Resume - Last, First and Company Cover Letter - Last, First", () => {
+  assert.equal(lastFirst("Alex J. Rivera Jr."), "Rivera, Alex");
+  assert.equal(resumeFile("Sam Lee"), "Resume - Lee, Sam");
+  assert.equal(resumeFile("Cher"), "Resume - Cher");
+  assert.equal(resumeFile(""), "Resume");
+  assert.equal(letterFile("Sam Lee", "Acme: Robotics/Inc"), "Acme RoboticsInc Cover Letter - Lee, Sam", "characters files can't hold are dropped");
+  assert.equal(letterFile("Sam Lee", ""), "Cover Letter - Lee, Sam");
+});
+test("the gap report asks for eligibility requirements and keeps them out of the other lists", () => {
+  const g = TASKS.gap.build({ resume: { name: "A", sections: [] }, job: "Must be 18", bank: [], verified: [], facts: [] });
+  assert.match(g, /"eligibility": \[\{"kind": string, "text": string, "min_age": number\}\]/);
+  assert.match(g, /Leave these out of every other list/);
+});
