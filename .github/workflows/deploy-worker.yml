@@ -6,7 +6,7 @@ name: Deploy Worker
 on:
   push:
     branches: [main]
-    paths: ["worker/**", "docs/latex.js", "docs/contact.js"]  # the Worker imports these two page files
+    paths: ["worker/**", "docs/latex.js", "docs/contact.js", "docs/eligibility.js"]  # the Worker imports these page files
   workflow_dispatch:
 jobs:
   deploy:

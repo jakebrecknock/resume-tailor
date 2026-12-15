@@ -90,9 +90,12 @@ test("application details are saved with the profile, cleaned, and included in t
   const saved = await (await call(env, "/api/me/data", { token: u.token })).json();
   assert.deepEqual(saved.elig, { birth: "2008-02-29", workUS: true }, "only a real birthday and known answers set to true are kept");
   assert.deepEqual((await (await call(env, "/api/me/export", { token: u.token })).json()).profile.applicationDetails, saved.elig);
-  for (const birth of ["2007-02-29", "2999-01-01", "1850-01-01", "01/02/2008"]) {
+  await call(env, "/api/me/data", { method: "PUT", token: u.token, body: { verified: [], bank: [], facts: [], resume: null } });
+  assert.deepEqual((await (await call(env, "/api/me/data", { token: u.token })).json()).elig, saved.elig, "a page from before application details existed doesn't erase them");
+  const y = new Date().getFullYear();
+  for (const birth of ["2007-02-29", "2999-01-01", "1850-01-01", "01/02/2008", (y - 14) + "-01-01"]) {
     await call(env, "/api/me/data", { method: "PUT", token: u.token, body: { verified: [], bank: [], facts: [], resume: null, elig: { birth } } });
-    assert.equal((await (await call(env, "/api/me/data", { token: u.token })).json()).elig.birth, undefined, birth + " is not a real past birthday");
+    assert.equal((await (await call(env, "/api/me/data", { token: u.token })).json()).elig.birth, undefined, birth + " is not a real birthday of someone 16 or older");
   }
 });
 

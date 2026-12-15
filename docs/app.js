@@ -14,7 +14,7 @@ import { MAX_LINES, MAX_LINKS, KINDS as CONTACT_KINDS, PLACEHOLDER, isLink, cont
 import { mountEditor, tidy, blankResume } from "./editor.js";
 import { API_BASE } from "./config.js";
 import { resumeFile, letterFile } from "./filenames.js";
-import { DETAILS, ageOn, eligibilityNotes } from "./eligibility.js";
+import { DETAILS, MIN_AGE, ageOn, eligibilityNotes } from "./eligibility.js";
 
 /* ================= state ================= */
 // The record (resume, verified skills, added experience, confirmed details) is the core of the tool.
@@ -192,7 +192,7 @@ async function pushProfile() {
 function loadServerProfile(d, msg) {
   if (!d || !d.updatedAt) return;
   if (d.resume) { S.resume = d.resume; noteBase("loading your saved copy"); }
-  S.verified = d.verified || []; S.bank = d.bank || []; S.facts = d.facts || []; S.elig = d.elig || {};
+  S.verified = d.verified || []; S.bank = d.bank || []; S.facts = d.facts || []; S.elig = Object.keys(d.elig || {}).length ? d.elig : S.elig || {};
   for (const v of S.verified) S.checks[v.skill] = { on: true, ev: v.where };
   S.profileAt = S.serverAt = d.updatedAt; save(false);
   setMsg(msg);
@@ -201,9 +201,12 @@ function loadServerProfile(d, msg) {
 async function pullProfile() {
   try {
     const d = await api("/api/me/data");
-    const localEmpty = !S.resume && !S.verified.length && !S.bank.length && !Object.keys(S.elig || {}).length;
-    if (d.updatedAt && (localEmpty || d.updatedAt > (S.profileAt || 0))) loadServerProfile(d, "Loaded your saved profile.");
-    else if (!localEmpty) { S.serverAt = d.updatedAt || 0; pushProfile(); }
+    const localEmpty = !S.resume && !S.verified.length && !S.bank.length; // application details alone must never push an empty profile over a saved one
+    if (d.updatedAt && (localEmpty || d.updatedAt > (S.profileAt || 0))) {
+      loadServerProfile(d, "Loaded your saved profile.");
+      if (!Object.keys(d.elig || {}).length && Object.keys(S.elig || {}).length) pushProfile(); // details set before signing in join the saved profile
+    }
+    else if (!localEmpty || (!d.updatedAt && Object.keys(S.elig || {}).length)) { S.serverAt = d.updatedAt || 0; pushProfile(); } // nothing saved yet: details alone can't overwrite anything
   } catch {}
   await pullResumes();
 }
@@ -330,7 +333,7 @@ function renderAccount() {
       const name = $("nameIn").value.replace(/\s+/g, " ").trim();
       if (name.length < 2 || name.length > 60 || !/^[\p{L}\p{M}][\p{L}\p{M}' .\u2019-]*$/u.test(name)) { nameMsg(ERR.name_invalid, true); $("nameIn").focus(); return; }
       const birth = $("nameBirth").value;
-      if (ageOn(birth) == null) { nameMsg("Add your birthday. It's only used to check age requirements in job postings.", true); $("nameBirth").focus(); return; }
+      if (ageOn(birth) == null || birthProblem(birth)) { nameMsg(birthProblem(birth) || "Add your birthday. It's only used to check age requirements in job postings.", true); $("nameBirth").focus(); return; }
       $("nameSave").disabled = true; nameMsg("Saving...");
       try { me = await api("/api/me", { method: "PATCH", body: { name } }); setElig({ birth }); renderAccount(); setMsg("Thanks, " + me.user.name.split(" ")[0] + ". You're signed in."); $("acct").close(); }
       catch (er) { $("nameSave").disabled = false; nameMsg(ERR[er.code] || ERR.upstream_error, true); $("nameIn").focus(); }
@@ -463,16 +466,22 @@ function setElig(patch) {
   for (const k of Object.keys(e)) if (!e[k]) delete e[k];
   S.elig = e; save(true);
 }
+const birthProblem = v => (v && ageOn(v) == null ? "That birthday isn't a past date. Check the year." : v && ageOn(v) < MIN_AGE ? "You must be " + MIN_AGE + " or older to use Resume Tailor (see the Terms), so that birthday can't be saved." : "");
+const isBirth = t => t.hasAttribute && t.hasAttribute("data-ebirth") && t.id !== "nameBirth";
+function eligChanged() { if (S.step === 0) renderHome(); if (S.step === 3) renderGap(); }
+// A birthday is saved when the field is left (a date picker sets it unfocused), never mid-typing: redrawing would drop the focus.
+function commitBirth(t) {
+  if (t.value === ((S.elig || {}).birth || "")) return;
+  const bad = birthProblem(t.value);
+  if (bad) { setMsg(bad, true); return; }
+  setElig({ birth: t.value }); setMsg(t.value ? "Birthday saved. You're " + ageOn(t.value) + "." : "Birthday removed."); eligChanged();
+}
 document.addEventListener("change", e => {
   const t = e.target;
-  if (t.dataset.elig) setElig({ [t.dataset.elig]: t.checked });
-  else if (t.hasAttribute("data-ebirth") && t.id !== "nameBirth") {
-    if (t.value && ageOn(t.value) == null) { setMsg("That birthday isn't a past date. Check the year.", true); return; }
-    setElig({ birth: t.value }); setMsg(t.value ? "Birthday saved. You're " + ageOn(t.value) + "." : "Birthday removed.");
-  } else return;
-  if (S.step === 0) renderHome();
-  if (S.step === 3) renderGap();
+  if (t.dataset.elig) { setElig({ [t.dataset.elig]: t.checked }); eligChanged(); }
+  else if (isBirth(t) && document.activeElement !== t) commitBirth(t);
 });
+document.addEventListener("focusout", e => { if (isBirth(e.target)) commitBirth(e.target); });
 /* ================= steps ================= */
 const NAMES = ["Resume", "Record", "Job", "Result"];
 function canGo(n) { return n === 0 || n === 1 || (n === 2 && !!S.resume) || (n === 3 && !!S.resume && S.verified.length > 0) || (n === 4 && !!S.result); }
@@ -1004,9 +1013,10 @@ function renderGap() {
   const mt = matchText(matchSummary(g, { yes: yesNow, resume: S.resume, bank: S.bank, verified: S.verified, facts: S.facts }));
   // Hard requirements about the person (age, work authorization...): pointed out, never blocking.
   const notes = eligibilityNotes(g.eligibility, S.elig);
-  const eRow = n => n.kind === "age"
-    ? '<li><b>' + h(n.text) + '</b><span class="dim small">' + (n.state === "ok" ? "You meet this: you're " + n.age + "." : n.state === "no" ? "You're " + n.age + ", so you don't meet this." : '<label for="gBirth">Add your birthday to check this:</label> ' + birthInput("gBirth")) + "</span></li>"
-    : n.key ? '<li><label class="toggle"><input type="checkbox" data-elig="' + n.key + '"' + (n.state === "ok" ? " checked" : "") + "><span><b>" + h(n.text) + '</b><br><span class="dim small">' + h(n.label) + (n.state === "ok" ? ". Saved for every job." : ": check it if true. It's saved for every future job.") + "</span></span></label></li>"
+  let birthShown = false;
+  const eRow = n => n.kind === "age" && n.state !== "info"
+    ? '<li><b>' + h(n.text) + '</b><span class="dim small">' + (n.state === "ok" ? "You meet this: you're " + n.age + "." : n.state === "no" ? "You're " + n.age + ", so you don't meet this." : (birthShown ? "Add your birthday above to check this." : (birthShown = true, '<label for="gBirth">Add your birthday to check this:</label> ' + birthInput("gBirth")))) + "</span></li>"
+    : n.key ? '<li><label class="toggle"><input type="checkbox" data-elig="' + h(n.key) + '"' + (n.state === "ok" ? " checked" : "") + "><span><b>" + h(n.text) + '</b><br><span class="dim small">' + h(n.label) + (n.state === "ok" ? ". Saved for every job." : ": check it if true. It's saved for every future job.") + "</span></span></label></li>"
     : "<li><b>" + h(n.text) + '</b><span class="dim small">Check this yourself before you apply.</span></li>';
   const eligHTML = notes.filter(n => n.state === "no").map(n => '<div class="warn elig-no"><b>Not a fit because of age.</b><p>The posting says "' + h(n.text) + '": you must be at least ' + n.min_age + ", and you're " + n.age + ". You can still make a resume for it if you want to.</p></div>").join("") +
     (notes.length ? '<section class="gsec gsec-elig"><h3>Requirements about you</h3><p class="dim small">About you, not your resume. Checked against your Application details on Home.</p><ul class="elig">' + notes.map(eRow).join("") + "</ul></section>" : "");

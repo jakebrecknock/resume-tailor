@@ -11,6 +11,7 @@ import { startLogin, finishLogin, exchangeCode, currentUser, logout, providers, 
 import { clientEvent, adminApi } from "./admin.js";
 import { botCheck, turnstileOn, report, alert, dailyCheck, count, countToday, DAY, monthStart, countedTasks } from "./ops.js";
 import { capContact } from "../../docs/contact.js";
+import { DETAILS, MIN_AGE, ageOn } from "../../docs/eligibility.js";
 
 const MAX_BODY = 250_000;
 const int = (v, d) => (Number.isFinite(parseInt(v, 10)) ? parseInt(v, 10) : d);
@@ -122,15 +123,16 @@ export default {
         const resume = JSON.stringify(body.resume && typeof body.resume === "object" ? cleanResume(body.resume) : null);
         const bank = JSON.stringify((Array.isArray(body.bank) ? body.bank.slice(0, 40) : []).map(cleanEntry));
         const facts = JSON.stringify((Array.isArray(body.facts) ? body.facts.slice(0, 200) : []).map(f => ({ about: s(f && f.about, 200), fact: s(f && f.fact, 600) })));
-        const elig = JSON.stringify(cleanElig(body.elig));
+        // A page from before application details existed sends none: keep the saved ones (null keeps the column).
+        const elig = body.elig === undefined ? null : JSON.stringify(cleanElig(body.elig));
         if (verified.length + resume.length + bank.length + facts.length > 200_000) return json(413, { error: "too_large" });
         // A page that hasn't seen the newest saved copy (another device saved since) must load it first,
         // so an old open tab can't overwrite newer work. "base" is the updatedAt the page last saw.
         const cur = await env.DB.prepare("SELECT updated_at FROM user_data WHERE user_id = ?").bind(user.id).first();
         if (cur && body.base !== undefined && Number(body.base) !== cur.updated_at) return json(409, { error: "stale", updatedAt: cur.updated_at });
         const now = Date.now();
-        await env.DB.prepare("INSERT INTO user_data (user_id, verified, resume, bank, facts, elig, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(user_id) DO UPDATE SET verified = excluded.verified, resume = excluded.resume, bank = excluded.bank, facts = excluded.facts, elig = excluded.elig, updated_at = excluded.updated_at")
-          .bind(user.id, verified, resume, bank, facts, elig, now).run();
+        await env.DB.prepare("INSERT INTO user_data (user_id, verified, resume, bank, facts, elig, updated_at) VALUES (?, ?, ?, ?, ?, COALESCE(?, '{}'), ?) ON CONFLICT(user_id) DO UPDATE SET verified = excluded.verified, resume = excluded.resume, bank = excluded.bank, facts = excluded.facts, elig = CASE WHEN ? IS NULL THEN user_data.elig ELSE excluded.elig END, updated_at = excluded.updated_at")
+          .bind(user.id, verified, resume, bank, facts, elig, now, elig).run();
         return json(200, { ok: true, updatedAt: now });
       }
       // ----- resumes the person has made (job postings are never stored) -----
@@ -195,17 +197,17 @@ export default {
   }
 };
 
-// The record and every saved resume go; the account stays. One transaction.
-// Application details: a real past birthday and the known yes/no answers set to true. Anything else is dropped.
-const ELIG_KEYS = ["workUS", "noSponsor", "license", "transport", "relocate"];
+// Application details: a real birthday of someone old enough for an account (the Terms' minimum)
+// and the page's known yes/no answers set to true. Anything else is dropped.
 export function cleanElig(e) {
   const o = {};
   if (!e || typeof e !== "object") return o;
-  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(e.birth || ""), t = m && Date.UTC(+m[1], +m[2] - 1, +m[3]);
-  if (m && new Date(t).getUTCDate() === +m[3] && +m[1] >= 1900 && t <= Date.now()) o.birth = e.birth;
-  for (const k of ELIG_KEYS) if (e[k] === true) o[k] = true;
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(e.birth || ""), real = m && new Date(Date.UTC(+m[1], +m[2] - 1, +m[3])).getUTCDate() === +m[3];
+  if (real && ageOn(e.birth) >= MIN_AGE) o.birth = e.birth;
+  for (const { key } of DETAILS) if (e[key] === true) o[key] = true;
   return o;
 }
+// The record and every saved resume go; the account stays. One transaction.
 const clearData = (env, user) => env.DB.batch(["user_data", "saved_resumes"].map(t => env.DB.prepare("DELETE FROM " + t + " WHERE user_id = ?").bind(user.id)));
 
 const requireLogin = env => !!env.DB && env.REQUIRE_LOGIN !== "false";

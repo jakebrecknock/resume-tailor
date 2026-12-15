@@ -142,7 +142,7 @@ with sync_playwright() as p:
     ok("things Claude wrongly called missing are moved to matched", "moved them to matched" in gtxt and "Python programming" in gtxt and "Excel" in gtxt and "Skills (Tools)" in gtxt and "on your record" in pg.inner_text("#gapOut .wit").lower(), gtxt[:600])
     # Requirements about the person: shown apart from the resume, compared with Application details, never blocking.
     ok("the posting's age and work rules are shown apart from the resume", "Requirements about you" in pg.inner_text("#gapOut") and pg.is_visible("#gBirth") and pg.locator('#gapOut [data-elig="workUS"]').count() == 1)
-    pg.fill("#gBirth", "%d-03-01" % (_dt.date.today().year - 16)); pg.wait_for_selector("#gapOut .elig-no")
+    pg.fill("#gBirth", "%d-01-01" % (_dt.date.today().year - 17)); pg.locator("#gBirth").blur(); pg.wait_for_selector("#gapOut .elig-no")
     ok("too young for a job says plainly it's not a fit because of age", "Not a fit because of age" in pg.inner_text("#gapOut .elig-no") and "at least 18" in pg.inner_text("#gapOut .elig-no"), pg.inner_text("#gapOut .elig-no"))
     pg.check('#gapOut [data-elig="workUS"]')
     ok("checking work authorization is saved for every job", pg.evaluate("JSON.parse(localStorage.getItem('resumeTailor.v1')).elig.workUS") is True)
@@ -257,7 +257,7 @@ with sync_playwright() as p:
     ok("on a laptop the base resume card is visible without scrolling", pg.evaluate("document.querySelector('.hbase').getBoundingClientRect().top < innerHeight / 2"))
     with pg.expect_download() as d: pg.click("#baseTexHome")
     ok("the base resume downloads as .tex from home", d.value.suggested_filename == "Resume - Rivera, Alex.tex" and "Northfield" in open(d.value.path()).read())
-    ok("Home shows the application details to check once", pg.is_checked('#hApp [data-elig="workUS"]') and not pg.is_checked('#hApp [data-elig="license"]') and pg.inner_text("#hAge") in ("Age 15", "Age 16"), pg.inner_text("#hApp")[:200])
+    ok("Home shows the application details to check once", pg.is_checked('#hApp [data-elig="workUS"]') and not pg.is_checked('#hApp [data-elig="license"]') and pg.inner_text("#hAge") == "Age 17", pg.inner_text("#hApp")[:200])
     pg.click('#hBase [data-home-go="1"]'); ok("Edit base resume goes to step 1", pg.is_visible("#p1")); pg.click("#homeLink"); pg.wait_for_selector("#p0:not([hidden])")
     past = pg.inner_text("#pastList")
     ok("home lists the resume just made", "Manufacturing Engineering Intern" in past and "Acme" in past and pg.locator("#pastList .past-row").count() == 1, past)
@@ -321,8 +321,10 @@ with sync_playwright() as p:
     # Remembered on a new device.
     ctx2, pg2 = page_for(b, 390, 844)
     pg2.goto(SITE); pg2.evaluate("localStorage.clear()"); pg2.reload(); pg2.wait_for_timeout(500)
+    pg2.check('#hApp [data-elig="license"]')  # a detail ticked while signed out must not push an empty profile over the saved one
     sign_in(pg2); pg2.wait_for_timeout(800)
     st = json.loads(pg2.evaluate("localStorage.getItem('resumeTailor.v1')"))
+    ok("signing in after ticking a detail keeps the saved resume", bool(st.get("resume")) and len(st.get("verified", [])) > 0)
     pg2.keyboard.press("h"); pg2.wait_for_selector("#p0:not([hidden])")
     ok("application details follow the user to a new device", st.get("elig", {}).get("workUS") is True and bool(st.get("elig", {}).get("birth")), st.get("elig"))
     ok("past resumes follow the user to a new device", pg2.locator("#pastList .past-row").count() >= 1 and "Acme" in pg2.inner_text("#pastList"), pg2.inner_text("#pastList")[:200])
@@ -384,6 +386,8 @@ with sync_playwright() as p:
     ok("sign-up says why it asks for a birthday", "used only to warn you" in pg4.inner_text("#birthWhy") and "never put on a resume" in pg4.inner_text("#birthWhy").lower())
     pg4.fill("#nameIn", "Morgan Lee"); pg4.click("#nameSave"); wait_js(pg4, "/birthday/.test(document.getElementById('nameMsg').textContent)", 5000)
     ok("sign-up needs a birthday", "Add your birthday" in pg4.inner_text("#nameMsg"))
+    pg4.fill("#nameBirth", "%d-01-01" % (_dt.date.today().year - 14)); pg4.click("#nameSave"); wait_js(pg4, "/16 or older/.test(document.getElementById('nameMsg').textContent)", 5000)
+    ok("sign-up refuses a birthday under the Terms' minimum age", "16 or older" in pg4.inner_text("#nameMsg") and pg4.is_visible("#nameIn"))
     pg4.fill("#nameBirth", "2004-05-06")
     for bad, want in [("x", "in letters"), ("Alex99", "in letters"), ("www.spam.com", "in letters"), ("Big Fuck", "isn't allowed"), ("Admin", "isn't allowed")]:
         pg4.fill("#nameIn", bad); pg4.click("#nameSave"); wait_js(pg4, "/letters|allowed/.test(document.getElementById('nameMsg').textContent)", 5000)

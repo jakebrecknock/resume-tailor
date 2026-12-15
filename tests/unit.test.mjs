@@ -553,7 +553,7 @@ test("a blank left to fill in is flagged, a real bracket-free bullet is not", as
 });
 
 // ---------- application details and download names ----------
-import { ageOn, eligibilityNotes, DETAILS } from "../docs/eligibility.js";
+import { ageOn, eligibilityNotes, DETAILS, MIN_AGE } from "../docs/eligibility.js";
 import { lastFirst, resumeFile, letterFile } from "../docs/filenames.js";
 test("age comes from the birthday and goes up on the birthday itself", () => {
   const day = new Date(2026, 11, 14);
@@ -576,6 +576,10 @@ test("a posting's hard requirements are compared with the person's details, neve
   assert.equal(eligibilityNotes(reqs, {}, day)[0].state, "ask", "no birthday: ask for it");
   assert.equal(eligibilityNotes([{ kind: "age", text: "Adults only", min_age: "lots" }], {}, day)[0].state, "info");
   assert.deepEqual(eligibilityNotes(null), []);
+  const odd = eligibilityNotes([{ kind: "other", text: "Background check", key: '"><a href=x>', label: "<b>" }, { kind: "work_authorization", text: "Must be authorized to work in the UK" }], { workUS: true }, day);
+  assert.deepEqual(odd, [{ kind: "other", text: "Background check", state: "info" }, { kind: "other", text: "Must be authorized to work in the UK", state: "info" }], "only known fields go on, and a UK rule isn't the US answer");
+  assert.equal(eligibilityNotes([{ kind: "work_authorization", text: "Authorized to work in the U.S." }], { workUS: true }, day)[0].state, "ok");
+  assert.equal(MIN_AGE, 16);
   assert.equal(new Set(DETAILS.map(d => d.kind)).size, DETAILS.length);
 });
 test("downloads are named Resume - Last, First and Company Cover Letter - Last, First", () => {
@@ -585,6 +589,9 @@ test("downloads are named Resume - Last, First and Company Cover Letter - Last, 
   assert.equal(resumeFile(""), "Resume");
   assert.equal(letterFile("Sam Lee", "Acme: Robotics/Inc"), "Acme RoboticsInc Cover Letter - Lee, Sam", "characters files can't hold are dropped");
   assert.equal(letterFile("Sam Lee", ""), "Cover Letter - Lee, Sam");
+  assert.equal(lastFirst("Jane Doe, RN"), "Doe, Jane", "a credential after a comma isn't the surname");
+  assert.equal(lastFirst("Rivera, Alex"), "Rivera, Alex", "already last-first");
+  assert.equal(lastFirst("Alex Rivera, Jr."), "Rivera, Alex");
 });
 test("the gap report asks for eligibility requirements and keeps them out of the other lists", () => {
   const g = TASKS.gap.build({ resume: { name: "A", sections: [] }, job: "Must be 18", bank: [], verified: [], facts: [] });
