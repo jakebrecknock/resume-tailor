@@ -38,6 +38,9 @@ def sign_in(pg):
     pg.click("#acctBtn"); pg.click("#acctBody a.btn")
     pg.wait_for_url(SITE + "**", timeout=15000)
     wait_js(pg, "document.getElementById('acctBtn').textContent !== 'Sign in'")
+    try: pg.wait_for_selector("#acctBirth", state="visible", timeout=3000)  # asked once the saved profile has loaded
+    except Exception: pass
+    if pg.is_visible("#acctBirth"): pg.keyboard.press("Escape")
 
 # Every visible button, link and form field must have a name a screen reader can read.
 UNNAMED = """() => [...document.querySelectorAll('button, a[href], input:not([type=hidden]), textarea, select, [role=tab]')]

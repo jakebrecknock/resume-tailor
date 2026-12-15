@@ -231,12 +231,14 @@ async function handleLoginReturn() {
   if (!m && !err) return;
   history.replaceState(null, "", location.pathname + location.search);
   if (err) { setMsg(err[1] === "cancelled" ? "Sign-in was cancelled." : err[1] === "unverified" ? "That account's email isn't verified. Verify it, then try again." : "Sign-in didn't work. Try again.", true); return; }
-  try { const r = await api("/auth/exchange", { method: "POST", body: { code: m[1] } }); token = r.token; try { localStorage.setItem(TOKEN, token); } catch {} await refreshMe(); setMsg("Signed in. Your profile will be remembered."); askNameIfMissing(); await pullProfile(); }
+  try { const r = await api("/auth/exchange", { method: "POST", body: { code: m[1] } }); token = r.token; try { localStorage.setItem(TOKEN, token); } catch {} await refreshMe(); setMsg("Signed in. Your profile will be remembered."); askNameIfMissing(); await pullProfile(); return true; }
   catch { setMsg("Sign-in didn't finish. Try again.", true); }
 }
 const loginUrl = id => API_BASE + "/auth/login?provider=" + encodeURIComponent(id) + "&return=" + encodeURIComponent(location.origin + location.pathname);
 function openAccount() { renderAccount(); const d = $("acct"); if (!d.open) d.showModal(); }
 // Every account has a name, so admins can tell people apart. New accounts are asked right after signing in.
+// GitHub fills in the name, so its new accounts skip the name form: any sign-in without a saved birthday asks here.
+function askBirthdayIfMissing() { if (me && me.user.name && !(S.elig || {}).birth) { openAccount(); const i = $("acctBirth"); if (i) i.focus(); } }
 function askNameIfMissing() { if (me && !me.user.name) { openAccount(); const i = $("nameIn"); if (i) i.focus(); } }
 $("acctBtn").addEventListener("click", openAccount);
 $("acctClose").addEventListener("click", () => $("acct").close());
@@ -282,7 +284,7 @@ function wireEmail() {
       try {
         const r = await api("/auth/email/verify", { method: "POST", body: { email: emailFlow.email, code } });
         token = r.token; try { localStorage.setItem(TOKEN, token); } catch {}
-        emailFlow = null; await refreshMe(); if (me && me.user.name) $("acct").close(); else renderAccount(); setMsg("Signed in. Your profile will be remembered."); await pullProfile();
+        emailFlow = null; await refreshMe(); if (me && me.user.name) $("acct").close(); else renderAccount(); setMsg("Signed in. Your profile will be remembered."); await pullProfile(); askBirthdayIfMissing();
       } catch (er) {
         $("codeGo").disabled = false; inp.select();
         emailMsg(er.code === "wrong_code" ? "That code isn't right." + (er.left ? " " + er.left + (er.left === 1 ? " try" : " tries") + " left." : "") : EMAIL_ERR[er.code] || "Sign-in didn't work. Try again.", true);
@@ -1450,9 +1452,10 @@ renderAccount();
   if (/YOUR-SUBDOMAIN/.test(API_BASE)) { setMsg(ERR.not_configured, true); return; }
   try { config = await (await fetch(API_BASE + "/api/health")).json(); } catch { setMsg(ERR.offline, true); }
   if (!config.claude) setMsg(ERR.not_configured, true);
-  await handleLoginReturn();
+  const justSignedIn = await handleLoginReturn();
   if (token && !me) { await refreshMe(); if (me) { askNameIfMissing(); pullProfile(); } }
   renderAccount();
+  if (justSignedIn) askBirthdayIfMissing(); // after the redraw above, so the field keeps the focus
 })();
 
 // Below the two-column width the preview is a fixed 612pt page scaled to fit (see #sheet in styles.css).

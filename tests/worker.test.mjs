@@ -96,6 +96,18 @@ test("application details are saved with the profile, cleaned, and included in t
   }
 });
 
+test("a saved resume keeps its job's eligibility rules and whether it's a general resume", async () => {
+  const DB = d1(), env = baseEnv(DB), u = await signedIn(DB);
+  const resume = { name: "Sam Lee", contact: [], sections: [] };
+  const gap = { role: "Tech", company: "Acme", eligibility: [{ kind: "age", text: "Must be 18 or older", min_age: 18 }] };
+  assert.equal((await call(env, "/api/me/resumes/r1abcdef", { method: "PUT", token: u.token, body: { item: { resume, gap } } })).status, 200);
+  assert.equal((await call(env, "/api/me/resumes/r2abcdef", { method: "PUT", token: u.token, body: { item: { resume, gap: { general: true, role: "General resume" } } } })).status, 200);
+  const items = (await (await call(env, "/api/me/resumes", { token: u.token })).json()).items, by = id => items.find(x => x.id === id).gap;
+  assert.deepEqual(by("r1abcdef").eligibility, gap.eligibility, "the age rule comes back with its number");
+  assert.equal(by("r1abcdef").general, false);
+  assert.equal(by("r2abcdef").general, true);
+});
+
 test("deleting an account removes every row kept for it, in one transaction", async () => {
   const DB = d1(), env = baseEnv(DB), u = await signedIn(DB), other = await signedIn(DB);
   for (const x of [u, other]) {

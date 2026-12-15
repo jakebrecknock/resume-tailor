@@ -40,10 +40,13 @@ def page_for(browser, w, h):
     pg.add_init_script(f"window.RT_API_BASE='{API}'")
     return ctx, pg
 
-def sign_in(pg):
+def sign_in(pg, keep_open=False):
     pg.click("#acctBtn"); pg.click("#acctBody a.btn")  # Sign in with Google (mock)
     pg.wait_for_url(SITE + "**", timeout=15000)
     wait_js(pg, "(() => { const b = document.getElementById('acctBtn'); return b && b.textContent && b.textContent !== 'Sign in'; })()", timeout=15000)
+    try: pg.wait_for_selector("#acctBirth", state="visible", timeout=3000)  # asked once the saved profile has loaded
+    except Exception: pass
+    if not keep_open and pg.is_visible("#acctBirth"): pg.keyboard.press("Escape")
 
 def wait_status(pg, sid, starts, timeout=30000):
     wait_js(pg, f"document.getElementById('{sid}').textContent.startsWith({json.dumps(starts)})", timeout=timeout)
@@ -67,7 +70,9 @@ with sync_playwright() as p:
     ok("sign-in shows terms and privacy consent", "Terms" in pg.inner_text("#acctBody") and "Privacy" in pg.inner_text("#acctBody"))
     pg.click("#acctClose")
 
-    sign_in(pg)
+    sign_in(pg, keep_open=True)
+    ok("a sign-in with no birthday saved asks for one", pg.is_visible("#acctBirth") and pg.evaluate("document.activeElement.id") == "acctBirth" and "used only to warn you" in pg.inner_text("#acctBirthWhy"), [pg.is_visible("#acctBirth"), pg.evaluate("document.activeElement && document.activeElement.id"), pg.inner_text("#acctBody")[:120]])
+    pg.keyboard.press("Escape")
     ok("signed in through OAuth with PKCE", pg.inner_text("#acctBtn") == "Alex")
     pg.click("#acctBtn"); body = pg.inner_text("#acctBody")
     ok("account shows usage and remember-profile on by default", "0 of 2" in body and pg.is_checked("#cloudSave"), body)

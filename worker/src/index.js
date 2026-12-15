@@ -321,7 +321,7 @@ function cleanSaved(x, id) {
     match: x.match && typeof x.match === "object" ? Object.fromEntries(["required", "preferred"].map(k => [k, { met: Math.max(0, Math.min(99, +(x.match[k] && x.match[k].met) || 0)), of: Math.max(0, Math.min(99, +(x.match[k] && x.match[k].of) || 0)) }])) : null,
     template: TEMPLATES.some(t => t.id === x.template) ? x.template : "jake", cover: x.cover && typeof x.cover === "object" ? cleanLetter(x.cover) : null,
     notes: list(x.notes), changes: list(x.changes), cut: list(x.cut), warnings: list(x.warnings), findings: list(x.findings), yes: list(x.yes), suggestions: list(x.suggestions), added: list(x.added),
-    gap: { role: s(g.role, 160), company: s(g.company, 160), required: list(g.required), preferred: list(g.preferred), tools: list(g.tools), keywords: list(g.keywords), matched: list(g.matched), possibly_true: list(g.possibly_true), not_true: list(g.not_true), strengthen: list(g.strengthen) },
+    gap: { general: g.general === true, eligibility: list(g.eligibility), role: s(g.role, 160), company: s(g.company, 160), required: list(g.required), preferred: list(g.preferred), tools: list(g.tools), keywords: list(g.keywords), matched: list(g.matched), possibly_true: list(g.possibly_true), not_true: list(g.not_true), strengthen: list(g.strengthen) },
     answers: x.answers && typeof x.answers === "object" ? Object.fromEntries(Object.entries(x.answers).slice(0, 40).map(([k, v]) => [s(k, 160), { yes: v && v.yes === true ? true : v && v.yes === false ? false : null, ev: s(v && v.ev, 300) }])) : {}
   };
 }
