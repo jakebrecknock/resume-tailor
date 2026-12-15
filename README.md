@@ -131,7 +131,7 @@ To serve the Worker at `api.jakebrecknock.com` instead of `*.workers.dev` (which
 | Setting | Default | What it does |
 |---|---|---|
 | `REQUIRE_LOGIN` | `true` | Claude and PDF steps need a signed-in user |
-| `FREE_RUNS_PER_MONTH` | `20` | Tailored resumes per user per month (UTC) |
+| `FREE_RUNS_PER_MONTH` | `60` | Tailored resumes per user per month (UTC) |
 | `COUNTED_TASKS` | `tailor,general` | Which steps count as a run (a tailored or a general resume) |
 | `DAILY_CALL_LIMIT` | `60` | All Claude calls per user per 24 hours |
 | `ADMIN_EMAILS` | your email | These sign-ins get the unlimited plan and the admin page |

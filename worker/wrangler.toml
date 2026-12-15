@@ -13,7 +13,7 @@ PRICE_CACHE_READ = "0.1"
 COMPILE_URL = "https://texlive.net/cgi-bin/latexcgi"
 # Accounts and limits
 REQUIRE_LOGIN = "true"          # Claude and PDF need a signed-in user
-FREE_RUNS_PER_MONTH = "20"      # tailored resumes per user per calendar month (UTC)
+FREE_RUNS_PER_MONTH = "60"      # tailored resumes per user per calendar month (UTC)
 COUNTED_TASKS = "tailor,general"  # which tasks count as a "run"
 DAILY_CALL_LIMIT = "60"         # all Claude calls per user per rolling 24 hours
 ADMIN_EMAILS = "jakebrecknock@icloud.com"   # these sign-ins get the unlimited plan
