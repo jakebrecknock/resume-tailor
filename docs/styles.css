@@ -573,6 +573,9 @@ dialog#reportDlg { width: min(560px, calc(100vw - 24px)); max-height: calc(100vh
   .proof-bed { overflow: visible; }
   /* The page keeps its 612pt layout and is scaled to fit, so lines break where the PDF's do. */
   #sheet { width: 612px; max-width: none; font-size: 11.5px; zoom: var(--sheet-k, 1); }
+  /* The page is scaled down, so flags get an outline sized in screen pixels: about 3px however small the page is. */
+  #sheet mark.flag { outline: calc(3px / var(--sheet-k, 1)) solid #e3a400; outline-offset: calc(1px / var(--sheet-k, 1)); }
+  #sheet mark.flag.error { outline-color: #c03a2b; }
   .rec { grid-template-columns: 1fr; }
 }
 @media (max-width: 760px) {

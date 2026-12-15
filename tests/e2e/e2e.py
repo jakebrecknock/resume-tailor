@@ -283,8 +283,10 @@ with sync_playwright() as p:
     pg.wait_for_timeout(61000)
     # Quota: limit is 2 tailored resumes; trim doesn't count.
     pg.click("#acctBtn"); ok("usage counted (tailor yes, trim no)", "1 of 2" in pg.inner_text("#acctBody"), pg.inner_text("#acctBody")); pg.click("#acctClose")
-    pg.keyboard.press("3"); pg.click("#tailor"); pg.wait_for_selector("#dlTex", timeout=20000)
-    pg.keyboard.press("3"); pg.click("#tailor"); wait_status(pg, "s3", "You've used this month")
+    # The second run is a general resume (no posting): it reaches a finished result and counts toward the limit.
+    pg.keyboard.press("3"); pg.click("#general"); pg.wait_for_selector("#dlTex", timeout=20000)
+    ok("a general resume reaches a finished result", pg.is_visible("#p4") and pg.inner_text("#h4") == "General resume" and pg.locator("#dlPdf").count() == 1, pg.inner_text("#h4"))
+    pg.keyboard.press("3"); pg.click("#general"); wait_status(pg, "s3", "You've used this month")
     ok("monthly limit enforced with reset date", "reset on" in pg.inner_text("#s3"), pg.inner_text("#s3"))
 
     import urllib.request, urllib.error, time as _t

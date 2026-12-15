@@ -609,7 +609,11 @@ function renderHome() {
   $("hFactAbout").innerHTML = opts.length ? opts.map(o => '<option value="' + h(o) + '">' + h(o) + "</option>").join("") : '<option value="">Add experience first</option>';
   $("hFactAdd").disabled = !opts.length;
 }
-for (const id of ["homeActions", "hBase"]) $(id).addEventListener("click", e => { const b = e.target.closest("[data-home-go]"); if (b) go(+b.dataset.homeGo); if (e.target.closest("[data-home-general]")) { go(3); $("general").click(); } });
+for (const id of ["homeActions", "hBase"]) $(id).addEventListener("click", e => { const b = e.target.closest("[data-home-go]"); if (b) go(+b.dataset.homeGo); if (e.target.closest("[data-home-general]")) {
+  // The general resume is built from the record, so step 2 comes first, as for a tailored one.
+  if (canGo(3)) { go(3); $("general").click(); }
+  else { go(2); $("s2").className = "status"; $("s2").textContent = "Save your record first. Then choose Build a general resume at the bottom of the next step."; }
+} });
 $("pastFilter").addEventListener("input", renderHome);
 $("pastList").addEventListener("submit", e => {
   const f = e.target.closest("[data-renform]"); if (!f) return; e.preventDefault();
@@ -1021,7 +1025,7 @@ $("tailor").addEventListener("click", async () => {
   if (!t || !okResume(t.resume)) { $("s3").className = "status err"; $("s3").textContent = ERR.invalid_json; return; }
   finish(t, yes, []);
 });
-function finish(t, yes, prevCut, sameResume) {
+function finish(t, yes, prevCut = [], sameResume) {
   const allowed = [...resumeSkills(), ...S.verified.map(v => v.skill), ...yes.map(y => y.item)];
   for (const e of [...S.bank, ...((S.resume.sections || []).flatMap(s => s.entries || []))]) if (e.tools) allowed.push(...String(e.tools).split(/[,/]/));
   const corpus = S.text + J(S.resume) + J(S.verified) + J(yes) + J(S.bank) + J(S.facts);
@@ -1095,6 +1099,7 @@ function renderResult() {
   const missing = [...(g.possibly_true || []).filter(q => S.answers[q.item] && S.answers[q.item].yes === false).map(q => q.item), ...(g.not_true || []).map(x => x.item)];
   const errs = findings.filter(f => f.level === "error").length;
   const tplNow = R.template || "jake";
+  $("h4").textContent = S.gap && S.gap.general ? "General resume" : "Tailored";
   $("resOut").innerHTML =
     (findings.length ? '<div class="warn"><b>' + (errs ? errs + " thing" + (errs > 1 ? "s" : "") + " may not be true. Check before you send." : "A few things to check before you send.") + '</b><div class="row" style="margin-top:10px"><button class="btn" id="showFlags" type="button">Highlight them on the page</button><button class="btn" id="showPdf" type="button">Back to the PDF</button></div></div>' : "") +
     '<div class="warn" id="trimBox" hidden>Over one page. Trim shortens the least important lines until it fits. <div class="row" style="margin-top:10px"><button class="btn" id="trimBtn" type="button">Trim to one page</button></div></div>' +
