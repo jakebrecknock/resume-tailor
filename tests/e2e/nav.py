@@ -34,11 +34,11 @@ def page_for(browser, w, h, mobile=False):
     pg.add_init_script(f"window.RT_API_BASE='{API}'")
     return ctx, pg
 
-def sign_in(pg):
-    pg.click("#acctBtn"); pg.click("#acctBody a.btn")
-    pg.wait_for_url(SITE + "**", timeout=15000)
-    wait_js(pg, "document.getElementById('acctBtn').textContent !== 'Sign in'")
-    try: pg.wait_for_selector("#acctBirth", state="visible", timeout=3000)  # asked once the saved profile has loaded
+# Every visit needs an account; a fresh anonymous one gives each page an empty profile of its own.
+def stay_anon(pg):
+    pg.wait_for_selector("#anonGo", timeout=10000); pg.click("#anonGo")
+    wait_js(pg, "/^[A-Z][a-z]+[A-Z][a-z]+$/.test(document.getElementById('acctBtn').textContent)", 15000)
+    try: pg.wait_for_selector("#acctBirth", state="visible", timeout=3000)  # the birthday is asked for once
     except Exception: pass
     if pg.is_visible("#acctBirth"): pg.keyboard.press("Escape")
 
@@ -69,6 +69,7 @@ with sync_playwright() as p:
     b = p.chromium.launch()
     ctx, pg = page_for(b, 1366, 900)
     pg.goto(SITE); pg.evaluate("localStorage.clear()"); pg.goto(SITE); pg.wait_for_timeout(500)
+    stay_anon(pg)
 
     # A fresh visitor can only use step 1.
     dis = pg.evaluate("[...document.querySelectorAll('#steps button')].map(b => b.disabled)")
@@ -105,10 +106,7 @@ with sync_playwright() as p:
     pg.click("#acctBtn"); pg.click("#acctClose"); ok("account dialog closes with its button", not pg.is_visible("#acct"))
     ok("focus returns to the account button", pg.evaluate("document.activeElement && document.activeElement.id") == "acctBtn")
 
-    # A Claude step asks you to sign in first, then works.
     pg.click("#pasteBox summary"); pg.fill("#paste", TEXT); pg.fill("#major", "Mechanical Engineering")
-    pg.click("#read"); ok("reading while signed out opens sign-in", pg.is_visible("#acct")); pg.keyboard.press("Escape")
-    sign_in(pg)
     pg.click("#read"); pg.wait_for_selector("#to2:visible", timeout=20000)
     ok("reading the resume opens step 2", not pg.is_disabled('[data-go="2"]'))
 
@@ -219,6 +217,7 @@ with sync_playwright() as p:
     # Starting from scratch: a blank resume in the usual order, filled in by hand.
     ctx, pg = page_for(b, 1280, 900)
     pg.goto(SITE); pg.evaluate("localStorage.clear()"); pg.goto(SITE); pg.wait_for_timeout(400)
+    stay_anon(pg)
     pg.click('[data-home-go="1"]'); pg.click("#scratch")
     ok("Start from scratch opens a blank resume to fill in", pg.is_visible("#baseEditor") and pg.locator('#baseEditor input[data-f="heading"]').count() == 3)
     ok("the blank resume is in the usual student order", pg.evaluate("JSON.parse(localStorage.getItem('resumeTailor.v1')).resume.sections.map(s => s.title)") == ["Education", "Experience", "Projects", "Skills"])
@@ -254,11 +253,11 @@ with sync_playwright() as p:
     # Phone: nothing scrolls sideways, buttons are big enough to tap, compare has tabs.
     ctx, ph = page_for(b, 390, 844, mobile=True)
     ph.goto(SITE); ph.evaluate("localStorage.clear()"); ph.goto(SITE); ph.wait_for_timeout(400)
+    stay_anon(ph)
     ok("phone: no sideways scrolling on Home", ph.evaluate(NO_SIDEWAYS))
     ph.click('[data-home-go="1"]')
     ok("phone: no sideways scrolling on step 1", ph.evaluate(NO_SIDEWAYS))
     ok("phone: buttons are at least 40px tall", not ph.evaluate(SMALL_TARGETS), ph.evaluate(SMALL_TARGETS))
-    sign_in(ph)
     ph.click("#pasteBox summary"); ph.fill("#paste", TEXT); ph.click("#read"); ph.wait_for_selector("#to2:visible", timeout=20000)
     for n in [2, 3]:
         ph.click('[data-go="%d"]' % n) if ph.is_enabled('[data-go="%d"]' % n) else None

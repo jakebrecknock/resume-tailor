@@ -29,3 +29,13 @@ export function cleanName(raw) {
   if (words.some(w => WHOLE.includes(w))) return { ok: false, error: "name_not_allowed" };
   return { ok: true, name };
 }
+
+// A friendly random name for an anonymous account, AdjectiveAnimal: "SwiftOtter". 48 x 48 = 2,304 names;
+// every one passes cleanName (a unit test checks them all).
+const ADJECTIVES = ["Amber", "Bold", "Brave", "Bright", "Calm", "Clever", "Cosmic", "Crisp", "Curious", "Daring", "Eager", "Fearless", "Gentle", "Golden", "Happy", "Honest", "Jolly", "Keen", "Kind", "Lively", "Lucky", "Mellow", "Merry", "Mighty", "Misty", "Nimble", "Noble", "Plucky", "Polite", "Proud", "Quick", "Quiet", "Rapid", "Rustic", "Sharp", "Shiny", "Silver", "Sly", "Snowy", "Steady", "Sunny", "Swift", "Tidy", "Trusty", "Velvet", "Vivid", "Witty", "Zesty"];
+const ANIMALS = ["Badger", "Beaver", "Bison", "Cheetah", "Condor", "Coyote", "Crane", "Dolphin", "Eagle", "Falcon", "Ferret", "Finch", "Fox", "Gazelle", "Gecko", "Heron", "Ibis", "Jaguar", "Koala", "Lemur", "Lynx", "Magpie", "Marten", "Meerkat", "Moose", "Narwhal", "Ocelot", "Orca", "Osprey", "Otter", "Owl", "Panda", "Panther", "Pelican", "Penguin", "Puffin", "Quail", "Raven", "Robin", "Salmon", "Seal", "Sparrow", "Stork", "Tiger", "Toucan", "Walrus", "Wombat", "Wren"];
+export const ANON_WORDS = { ADJECTIVES, ANIMALS };
+export function anonName() {
+  const [a, b] = crypto.getRandomValues(new Uint32Array(2));
+  return ADJECTIVES[a % ADJECTIVES.length] + ANIMALS[b % ANIMALS.length];
+}

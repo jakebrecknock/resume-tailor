@@ -176,7 +176,13 @@ async function refreshMe() {
   renderAccount();
   if (S.step === 0) renderHome();
 }
-function signedOut() { token = null; me = null; try { localStorage.removeItem(TOKEN); } catch {} renderAccount(); }
+function signedOut() { token = null; me = null; try { localStorage.removeItem(TOKEN); } catch {} renderAccount(); gate(); }
+// Everyone uses the tool from an account (an anonymous one counts), so the beta's numbers are real people.
+// The sign-in dialog opens on its own and can't be closed until there is one. A saved sign-in skips it.
+const gated = () => !!(config.accounts && config.requireLogin && !token);
+function gate() { if (gated()) openAccount(); }
+$("acct").addEventListener("cancel", e => { if (gated()) e.preventDefault(); });
+$("acct").addEventListener("close", () => { if (gated()) $("acct").showModal(); }); // Chrome may close on a repeated Escape anyway
 // "base" is the server copy this page last saw: if another device saved since, the server refuses,
 // and this page loads the newer copy instead of overwriting it (the base resume change stays undoable).
 async function pushProfile() {
@@ -299,9 +305,10 @@ function wireEmail() {
 }
 function renderAccount() {
   $("acctBtn").textContent = me ? (me.user.name || me.user.email || "Account").split(" ")[0] : "Sign in";
+  $("acctClose").hidden = gated();
   const b = $("acctBody");
   if (!me) {
-    const intro = "<p>Sign in so the tool remembers your record (resume, skills, experience and confirmed details) and builds on it every time. It's free" + (config.freeRuns ? ", with " + h(config.freeRuns) + " tailored resumes a month" : "") + ".</p>";
+    const intro = (gated() ? "<p><b>Make a free account to start, or sign in.</b></p>" : "") + "<p>Sign in so the tool remembers your record (resume, skills, experience and confirmed details) and builds on it every time. It's free" + (config.freeRuns ? ", with " + h(config.freeRuns) + " tailored resumes a month" : "") + ".</p>";
     const oauth = config.providers.map(p => '<a class="btn' + (config.emailLogin ? "" : " btn-solid") + '" href="' + h(loginUrl(p.id)) + '">Continue with ' + h(p.label) + "</a>").join("");
     let form = "";
     if (config.emailLogin && !emailFlow) form =
@@ -315,9 +322,20 @@ function renderAccount() {
       '<button class="btn btn-solid" type="submit" id="codeGo">Sign in</button></div>' +
       '<div class="row"><button class="linkish" type="button" id="codeResend">Send a new code</button><button class="linkish" type="button" id="codeBack">Use a different email</button></div><div class="bot" id="emailBot"></div></form>';
     const methods = form ? form + (oauth ? '<p class="or">or</p><div class="row oauth">' + oauth + "</div>" : "") : oauth ? '<div class="row">' + oauth + "</div>" : '<p class="dim">Sign-in isn\'t set up on this site yet.</p>';
-    b.innerHTML = intro + methods + '<p class="status" id="emailMsg" role="status" aria-live="polite"></p>' +
+    const anon = config.accounts ? '<p class="or">or</p><button class="btn" type="button" id="anonGo">Stay anonymous</button><p class="dim small">You get an account with a random name, like SwiftOtter, and no email. Only this browser can use it: if you sign out or clear this browser\'s data, there\'s no way back in.</p><div class="bot" id="anonBot"></div>' : "";
+    const video = gated() ? "<p class='dim small'>New here? Watch the <a href='" + h($("helpVideo").href) + "' target='_blank' rel='noopener'>73-second how-to video</a>.</p>" : "";
+    b.innerHTML = intro + methods + anon + video + '<p class="status" id="emailMsg" role="status" aria-live="polite"></p>' +
       '<p class="dim small">You must be 16 or older to make an account. By signing in you agree to the <a href="terms.html">Terms</a> and <a href="privacy.html">Privacy Policy</a>. Signing in with Google or GitHub using the same email reaches the same account. Your profile is remembered on the server; you can turn that off or delete everything at any time.</p>';
     wireEmail();
+    if ($("anonGo")) $("anonGo").onclick = async () => {
+      $("anonGo").disabled = true; emailMsg("Making your account...");
+      try {
+        const r = await api("/auth/anonymous", { method: "POST", body: { turnstile: await botToken($("anonBot")) } });
+        token = r.token; try { localStorage.setItem(TOKEN, token); } catch {}
+        await refreshMe(); $("acct").close(); setMsg(me ? "You're " + me.user.name + ". This browser stays signed in." : "Signed in.");
+        await pullProfile(); askBirthdayIfMissing();
+      } catch (e) { if ($("anonGo")) $("anonGo").disabled = false; emailMsg(EMAIL_ERR[e.code] || "The account couldn't be made. Try again.", true); }
+    };
     return;
   }
   const u = me.user, use = me.usage;
@@ -342,9 +360,10 @@ function renderAccount() {
     return;
   }
   const pct = use.limit ? Math.min(100, Math.round((use.used / use.limit) * 100)) : 0;
-  const METHOD = { email: "Email code", google: "Google", github: "GitHub" };
+  const METHOD = { email: "Email code", google: "Google", github: "GitHub", anon: "this browser only (anonymous, no email)" };
   b.innerHTML = "<p><b>" + h(u.name || u.email || "Signed in") + "</b><br><span class='dim'>" + (u.name ? h(u.email) + "<br>" : "") + "Signs in with " + h((u.methods || [u.provider]).map(m => METHOD[m] || m).join(", ")) + "</span></p>" +
     (use.limit ? "<p>Tailored resumes this month: <b>" + use.used + " of " + use.limit + "</b></p><div class='meter' aria-hidden='true'><span style='width:" + pct + "%'></span></div><p class='dim small'>Resets " + h(new Date(use.resetsAt).toLocaleDateString(undefined, { month: "long", day: "numeric", timeZone: "UTC" })) + ".</p>" : "<p>Plan: <b>unlimited</b></p>") +
+    (u.provider === "anon" ? "<p class='dim small'>Only this browser can use an anonymous account. If you sign out or clear this browser's data, there's no way back in.</p>" : "") +
     "<label class='f' for='acctBirth'>Birthday</label>" + birthInput("acctBirth", " aria-describedby='acctBirthWhy'") + "<p class='dim small' id='acctBirthWhy'>" + h(BDAY_WHY) + "</p>" +
     "<label class='toggle'><input type='checkbox' id='cloudSave'" + (u.cloudSave ? " checked" : "") + "><span><b>Remember my profile</b><br><span class='dim small'>Keeps your resume, verified skills, added experience and confirmed details on your account so every resume builds on them, on any device. Turning this off deletes them from the server.</span></span></label>" +
     "<div class='row'><button class='btn' id='exportBtn' type='button'>Download my data</button><button class='btn' id='logoutBtn' type='button'>Sign out</button>" + (u.admin ? "<a class='btn' href='admin.html'>Admin</a>" : "") + "</div>" +
@@ -355,7 +374,9 @@ function renderAccount() {
     renderAccount();
   };
   $("exportBtn").onclick = async () => { try { const d = await api("/api/me/export"); saveBlob(new Blob([JSON.stringify(d, null, 2)], { type: "application/json" }), "resume-tailor-data.json"); } catch (er) { setMsg(failText(er), true); } };
-  $("logoutBtn").onclick = async () => { try { await api("/auth/logout", { method: "POST" }); } catch {} signedOut(); setMsg("Signed out. This browser still has your work; use Clear this browser's data to remove it."); $("acct").close(); };
+  $("logoutBtn").onclick = async e => {
+    if (u.provider === "anon" && !e.target.dataset.sure) { e.target.dataset.sure = "1"; e.target.textContent = "Press again: you can't sign back in to an anonymous account"; return; }
+    try { await api("/auth/logout", { method: "POST" }); } catch {} signedOut(); setMsg("Signed out. This browser still has your work; use Clear this browser's data to remove it."); $("acct").close(); };
   $("deleteBtn").onclick = async e => {
     const btn = e.target;
     if (!btn.dataset.sure) { btn.dataset.sure = "1"; btn.textContent = "Press again to delete your account and everything saved with it"; return; }
@@ -1464,7 +1485,7 @@ renderAccount();
   if (!config.claude) setMsg(ERR.not_configured, true);
   const justSignedIn = await handleLoginReturn();
   if (token && !me) { await refreshMe(); if (me) { askNameIfMissing(); pullProfile(); } }
-  renderAccount();
+  renderAccount(); gate();
   if (justSignedIn) askBirthdayIfMissing(); // after the redraw above, so the field keeps the focus
 })();
 

@@ -7,7 +7,7 @@
 import { cleanName } from "./names.js";
 import { SYSTEM, TASKS } from "./prompts.js";
 import { buildTex, TEMPLATES, buildLetterTex, FIT_LEVELS, countPages } from "../../docs/latex.js";
-import { startLogin, finishLogin, exchangeCode, currentUser, logout, providers, isAdmin, emailLoginOn, emailStart, emailVerify, deleteAccount } from "./auth.js";
+import { startLogin, finishLogin, exchangeCode, anonymousStart, currentUser, logout, providers, isAdmin, emailLoginOn, emailStart, emailVerify, deleteAccount } from "./auth.js";
 import { clientEvent, adminApi } from "./admin.js";
 import { botCheck, turnstileOn, report, alert, dailyCheck, count, countToday, DAY, monthStart, countedTasks } from "./ops.js";
 import { capContact } from "../../docs/contact.js";
@@ -57,7 +57,7 @@ export default {
 
     // Rate-limit the endpoints that cost money or do sign-in work; account reads are cheap.
     const limiter = path === "/api/pdf" ? env.PDF_LIMITER || env.LIMITER : env.LIMITER;
-    if (limiter && ["/api/claude", "/api/pdf", "/auth/exchange", "/api/event", "/auth/email/start", "/auth/email/verify", "/api/report"].includes(path)) {
+    if (limiter && ["/api/claude", "/api/pdf", "/auth/exchange", "/api/event", "/auth/email/start", "/auth/email/verify", "/api/report", "/auth/anonymous"].includes(path)) {
       const key = (user ? "u:" + user.id : "ip:" + (request.headers.get("CF-Connecting-IP") || "local")) + ":" + path;
       const { success } = await limiter.limit({ key });
       if (!success) { await count(env, "error", "rate_limited"); return json(429, { error: "rate_limited" }); }
@@ -84,6 +84,11 @@ export default {
     if (path === "/auth/email/start" && request.method === "POST") {
       if (!(await botCheck(env, body.turnstile, ip))) return json(403, { error: "bot_check" });
       const [st, b] = await emailStart(env, body); return json(st, b);
+    }
+    if (path === "/auth/anonymous" && request.method === "POST") {
+      if (!env.DB) return json(503, { error: "accounts_unavailable" });
+      if (!(await botCheck(env, body.turnstile, ip))) return json(403, { error: "bot_check" });
+      return json(200, { token: await anonymousStart(env) });
     }
     if (path === "/api/report" && request.method === "POST") { const [st, b] = await report(env, body, user, ip); return json(st, b); }
     if (path === "/auth/email/verify" && request.method === "POST") { const [st, b] = await emailVerify(env, body); return json(st, b); }

@@ -1,4 +1,4 @@
-import { cleanName } from "./names.js";
+import { cleanName, anonName } from "./names.js";
 import { count, today, countToday } from "./ops.js";
 // Sign-in by email code, or with Google or GitHub (OAuth 2.0 + PKCE); one-time login codes; bearer sessions.
 // One account can be reached by several methods: they are joined by verified email address.
@@ -121,6 +121,15 @@ async function newSession(env, userId) {
   return token;
 }
 
+// "Stay anonymous": a real account with no email and a random AdjectiveAnimal name. Only this
+// session can reach it; a few tries avoid giving two people the same name, then a repeat is allowed.
+export async function anonymousStart(env) {
+  let name = anonName();
+  for (let i = 0; i < 5 && await env.DB.prepare("SELECT 1 FROM users WHERE name = ?").bind(name).first(); i++) name = anonName();
+  const user = await upsertUser(env, "anon", { id: crypto.randomUUID(), email: "", name });
+  return newSession(env, user.id);
+}
+
 export async function exchangeCode(env, code) {
   const h = await sha256(String(code || ""));
   // Read and spent in one statement, so the same code sent twice at once gives one session.
@@ -134,7 +143,10 @@ export async function currentUser(env, request) {
   const m = (request.headers.get("Authorization") || "").match(/^Bearer ([A-Za-z0-9_-]{20,})$/);
   if (!m || !env.DB) return null;
   const h = await sha256(m[1]);
-  const u = await env.DB.prepare("SELECT u.*, s.token_hash FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = ? AND s.expires_at > ?").bind(h, Date.now()).first();
+  const now = Date.now();
+  const u = await env.DB.prepare("SELECT u.*, s.token_hash FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = ? AND s.expires_at > ?").bind(h, now).first();
+  // Sessions last 30 days, so sign-in time alone isn't "last seen": refresh it, at most once an hour.
+  if (u && u.last_seen < now - 3600 * 1000) { u.last_seen = now; await env.DB.prepare("UPDATE users SET last_seen = ? WHERE id = ?").bind(now, u.id).run(); }
   return u || null;
 }
 

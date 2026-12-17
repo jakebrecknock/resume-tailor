@@ -3,7 +3,7 @@ node_modules/
 .wrangler/
 tests/e2e/calls.log
 tests/e2e/*.png
-handoff/
+pitch-kit/
 .DS_Store
 __pycache__/
 .impeccable/review/

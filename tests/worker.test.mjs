@@ -6,6 +6,7 @@ import fs from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import worker, { callCost } from "../worker/src/index.js";
 import { emailVerify, sha256, deleteAccount } from "../worker/src/auth.js";
+import { cleanName, ANON_WORDS } from "../worker/src/names.js";
 
 function d1() {
   const db = new DatabaseSync(":memory:");
@@ -188,4 +189,35 @@ test("an answer that fails partway gives the run back, and admin counts runs the
     const list = await (await call(env, "/api/admin/users", { token: u.token })).json();
     assert.equal(list.users[0].runs, 2);
   } finally { globalThis.fetch = realFetch; }
+});
+
+test("Stay anonymous makes a real free account with an AdjectiveAnimal name and no email", async () => {
+  const DB = d1(), env = baseEnv(DB);
+  for (const a of ANON_WORDS.ADJECTIVES) for (const b of ANON_WORDS.ANIMALS) assert.ok(cleanName(a + b).ok, a + b + " must pass the name check");
+  const res = await call(env, "/auth/anonymous", { method: "POST", body: {} });
+  assert.equal(res.status, 200);
+  const { token } = await res.json();
+  const me = await (await call(env, "/api/me", { token })).json();
+  assert.match(me.user.name, /^[A-Z][a-z]+[A-Z][a-z]+$/);
+  assert.equal(me.user.email, ""); assert.equal(me.user.provider, "anon"); assert.equal(me.user.plan, "free");
+  assert.deepEqual(me.user.methods, ["anon"]);
+  assert.equal(me.usage.limit, 3, "the same monthly limit as any account");
+  const on = { ...env, TURNSTILE_SITE_KEY: "s", TURNSTILE_SECRET: "x" }, realFetch = globalThis.fetch;
+  globalThis.fetch = async () => new Response(JSON.stringify({ success: false }));
+  try { assert.equal((await call(on, "/auth/anonymous", { method: "POST", body: { turnstile: "bad" } })).status, 403, "the bot check guards it"); }
+  finally { globalThis.fetch = realFetch; }
+});
+
+test("admin: last seen follows use, not just sign-in; averages skip unfinished calls; events cover 14 days", async () => {
+  const DB = d1(), u = await signedIn(DB), env = { ...baseEnv(DB), ADMIN_EMAILS: u.email };
+  const o = await (await call(env, "/api/admin/overview", { token: u.token })).json(); // this request refreshes last_seen
+  assert.equal(o.activeThisMonth, 1, "a session made last month still counts as active when used this month");
+  const now = Date.now();
+  DB.raw.prepare("INSERT INTO usage (user_id, task, created_at, cost_micro) VALUES (?, 'gap', ?, 20000), (?, 'gap', ?, 0)").run(u.id, now, u.id, now);
+  const day = n => new Date(now - n * 86400000).toISOString().slice(0, 10);
+  DB.raw.prepare("INSERT INTO events (day, kind, code, n) VALUES (?, 'use', 'gap', 1), (?, 'use', 'gap', 1)").run(day(13), day(14));
+  const o2 = await (await call(env, "/api/admin/overview", { token: u.token })).json();
+  const gap = o2.spend.find(r => r.task === "gap");
+  assert.deepEqual([gap.calls, gap.priced, gap.cost], [2, 1, 20000], "a call with no cost yet isn't averaged in");
+  assert.deepEqual(o2.events.map(e => e.day), [day(13)], "14 days: today and the 13 before it");
 });

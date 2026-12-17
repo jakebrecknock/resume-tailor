@@ -1,6 +1,6 @@
 # Resume Tailor: confirmed plan
 
-Decided with Jake on December 9, 2026. Everything under "Built" was built on December 9, 2026, with tests for each.
+Decided with Jake on December 9, 2026. Each "Built" section was built on the date it names, with tests for each.
 This file is at the repo root, outside `docs/`, so it isn't published on the site.
 
 ## Built (December 9, 2026)
@@ -46,16 +46,26 @@ This file is at the repo root, outside `docs/`, so it isn't published on the sit
 - **Stricter writing rules for Claude:** one shared set of professional-writing rules (change only what helps, no placeholders, no filler, consistent form) and a self-check before every rewrite; the page flags any blank left to fill in.
 - **New look: the lab notebook** (chosen on December 14 from two rounds of options): see README, Look, and `PRODUCT.md`.
 
+## Built (December 14 to 16, 2026): Home first, application details, accounts required
+- **Gallery print look** replaced the lab notebook (see README, Look, and `PRODUCT.md`), and "Highlight them on the page" marks every flagged line, larger on phones.
+- **Opens on Home**, with a "How-to video" link in the top bar (a 73-second walkthrough).
+- **Application details** on Home: birthday (asked at sign-up, only for age checks, never on a resume or sent to Claude) and the yes-or-no answers forms ask (US work authorization, no sponsorship needed, driver's license, transportation, relocation). Each posting's requirements are checked against them; an age a person doesn't meet says plainly "Not a fit because of age" but never blocks the resume. Birthdays under 16 (the Terms' minimum) are refused.
+- **File names:** "Resume - Last, First" and "Company Cover Letter - Last, First".
+- **Claude cost per call** recorded from the tokens Claude reports; the admin page shows spend by step and per tailored resume. Admin formulas checked December 16: averages skip unfinished calls, "last seen" follows use, the event window is exactly 14 days.
+- **60 tailored resumes a month** per account (was 20).
+- **An account is required** (December 16): the sign-in dialog opens on arrival and can't be closed without one. "Stay anonymous" makes a real account with no email and a random AdjectiveAnimal name (like SwiftOtter), tied to that browser.
+- **Worker deploys itself** from GitHub Actions on every push that touches it, after its tests pass.
+
 ## Jake's own steps (not code)
-- **Turn on the new pieces:** set the secrets `ALERT_EMAIL`, `TURNSTILE_SITE_KEY` and `TURNSTILE_SECRET`, apply the new migration, add the DMARC record, and copy the CI workflow (README, Setup steps 5 to 7, and GitHub Actions).
+- **Done:** Turnstile keys are live, migrations through 0008 are applied, and the repo has `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`, so the Worker deploys itself. **Still to confirm:** the `ALERT_EMAIL` secret and the DMARC record (README, Setup steps 5 to 7).
 - **Move the Worker to api.jakebrecknock.com (optional, free, no slowdown).** Needs jakebrecknock.com's DNS moved to Cloudflare's free plan: change the nameservers at Squarespace, and check that every record (GitHub Pages, Resend, any email) came across first. Then the Worker gets a custom domain in its settings. Claude gives step-by-step instructions when Jake is ready.
 - Anthropic Console: auto-reload is off, so the prepaid balance is the hard spending limit. The site stops calling Claude when it runs out; item 10 emails Jake when that happens.
 
 ## Future maybes (not now)
-- **Try it without signing in** (a demo with a sample resume). Revisit once anything sits behind a paywall.
 - **Delete inactive accounts** after a long time without sign-in. Not needed at the current size.
 - **Paid plans** (Stripe). Ignored for now.
 
 ## Decided against
+- **Using the tool without an account** (December 16): the beta needs real user counts. "Stay anonymous" is the no-email way in.
 - **Several base resumes.** Tailoring already reshapes one resume for each job.
 - **Job posting from a link.** Too many job sites block it; pasting stays.

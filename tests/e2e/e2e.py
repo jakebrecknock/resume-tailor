@@ -3,7 +3,7 @@ Start first: node tests/e2e/mocks.mjs ; cd docs && python3 -m http.server 8000 ;
 (copy tests/e2e/dev.vars.example to worker/.dev.vars and run `npx wrangler d1 migrations apply resume-tailor --local` once).
 Run: python3 tests/e2e/e2e.py   (set PDFJS_DIR to a local pdfjs-dist/build folder if cdnjs is unreachable)"""
 import datetime as _dt
-import os, json, sys, zipfile, io, urllib.request, urllib.error
+import os, re, json, sys, zipfile, io, urllib.request, urllib.error
 from playwright.sync_api import sync_playwright
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -41,7 +41,8 @@ def page_for(browser, w, h):
     return ctx, pg
 
 def sign_in(pg, keep_open=False):
-    pg.click("#acctBtn"); pg.click("#acctBody a.btn")  # Sign in with Google (mock)
+    if not pg.is_visible("#acct"): pg.click("#acctBtn")  # a signed-out visit already has sign-in open
+    pg.click("#acctBody a.btn")  # Sign in with Google (mock)
     pg.wait_for_url(SITE + "**", timeout=15000)
     wait_js(pg, "(() => { const b = document.getElementById('acctBtn'); return b && b.textContent && b.textContent !== 'Sign in'; })()", timeout=15000)
     try: pg.wait_for_selector("#acctBirth", state="visible", timeout=3000)  # asked once the saved profile has loaded
@@ -56,19 +57,12 @@ with sync_playwright() as p:
     ctx, pg = page_for(b, 1440, 950)
     urllib.request.urlopen("http://127.0.0.1:9300/reset").read()
     pg.goto(SITE); pg.evaluate("localStorage.clear()"); pg.reload(); pg.wait_for_timeout(600)
-    ok("a first visit opens on Home with a way to start and a how-to video", pg.is_visible("#p0") and pg.is_visible('[data-home-go="1"]') and pg.get_attribute("#helpVideo", "target") == "_blank")
-    pg.click('[data-home-go="1"]')
-
-    # First visit: the promise, what happens next, what it won't do, and an example page instead of a blank one.
-    ok("a first visit opens with what the tool does", pg.is_visible("#intro") and "strongest true resume" in pg.inner_text("#intro") and pg.is_visible("#after") and "What it won't do" in pg.inner_text("#after"))
-    ok("the preview shows a labelled example with its two notes", "Example" in pg.inner_text("#sheetLabel") and pg.locator("#sheet.example mark.flag").count() >= 2 and pg.is_visible("#exKey") and "not added" in pg.inner_text("#exKey"))
-    ok("no page-fill meter; the fit line stays quiet unless the resume runs over", pg.locator("#pageBar").count() == 0 and pg.inner_text("#fit") == "")
-    # Signed out: Claude steps ask you to sign in.
-    pg.click("#pasteBox summary"); pg.fill("#paste", TEXT); pg.fill("#major", "Mechanical Engineering")
-    pg.click("#read"); pg.wait_for_timeout(300)
-    ok("signed-out read asks to sign in", "Sign in" in pg.inner_text("#s1") and pg.is_visible("#acct"))
+    # No using the tool without an account: a first visit opens sign-in, and it stays open.
+    ok("a first visit opens sign-in with Stay anonymous, and no Close", pg.is_visible("#acct") and pg.is_visible("#anonGo") and not pg.is_visible("#acctClose") and "Make a free account" in pg.inner_text("#acctBody"))
+    pg.keyboard.press("Escape"); pg.wait_for_timeout(200); pg.keyboard.press("Escape"); pg.wait_for_timeout(200)
+    ok("Escape doesn't get past the first-visit sign-in", pg.is_visible("#acct"))
     ok("sign-in shows terms and privacy consent", "Terms" in pg.inner_text("#acctBody") and "Privacy" in pg.inner_text("#acctBody"))
-    pg.click("#acctClose")
+    ok("Home is behind it, with the how-to video linked in the sign-in too", pg.is_visible("#p0") and pg.get_attribute("#helpVideo", "target") == "_blank" and pg.locator("#acctBody a[href*='artifact']").count() == 1)
 
     sign_in(pg, keep_open=True)
     ok("a sign-in with no birthday saved asks for one", pg.is_visible("#acctBirth") and pg.evaluate("document.activeElement.id") == "acctBirth" and "used only to warn you" in pg.inner_text("#acctBirthWhy"), [pg.is_visible("#acctBirth"), pg.evaluate("document.activeElement && document.activeElement.id"), pg.inner_text("#acctBody")[:120]])
@@ -77,6 +71,14 @@ with sync_playwright() as p:
     pg.click("#acctBtn"); body = pg.inner_text("#acctBody")
     ok("account shows usage and remember-profile on by default", "0 of 2" in body and pg.is_checked("#cloudSave"), body)
     pg.click("#acctClose")
+    pg.reload(); pg.wait_for_timeout(800)
+    ok("a saved sign-in doesn't ask again", not pg.is_visible("#acct") and pg.inner_text("#acctBtn") == "Alex")
+    pg.click('[data-home-go="1"]')
+    # First visit: the promise, what happens next, what it won't do, and an example page instead of a blank one.
+    ok("a first visit opens with what the tool does", pg.is_visible("#intro") and "strongest true resume" in pg.inner_text("#intro") and pg.is_visible("#after") and "What it won't do" in pg.inner_text("#after"))
+    ok("the preview shows a labelled example with its two notes", "Example" in pg.inner_text("#sheetLabel") and pg.locator("#sheet.example mark.flag").count() >= 2 and pg.is_visible("#exKey") and "not added" in pg.inner_text("#exKey"))
+    ok("no page-fill meter; the fit line stays quiet unless the resume runs over", pg.locator("#pageBar").count() == 0 and pg.inner_text("#fit") == "")
+    pg.click("#pasteBox summary"); pg.fill("#paste", TEXT); pg.fill("#major", "Mechanical Engineering")
 
     # Step 1
     pg.click("#read"); pg.wait_for_selector("#fixBox:not([hidden])", timeout=20000)
@@ -320,8 +322,8 @@ with sync_playwright() as p:
 
     # Remembered on a new device.
     ctx2, pg2 = page_for(b, 390, 844)
-    pg2.goto(SITE); pg2.evaluate("localStorage.clear()"); pg2.reload(); pg2.wait_for_timeout(500)
-    pg2.check('#hApp [data-elig="license"]')  # a detail ticked while signed out must not push an empty profile over the saved one
+    # A detail ticked while signed out (stored in this browser) must not push an empty profile over the saved one.
+    pg2.goto(SITE); pg2.evaluate("localStorage.clear(); localStorage.setItem('resumeTailor.v1', JSON.stringify({ elig: { license: true }, profileAt: Date.now() }))"); pg2.reload(); pg2.wait_for_timeout(500)
     sign_in(pg2); pg2.wait_for_timeout(800)
     st = json.loads(pg2.evaluate("localStorage.getItem('resumeTailor.v1')"))
     ok("signing in after ticking a detail keeps the saved resume", bool(st.get("resume")) and len(st.get("verified", [])) > 0)
@@ -362,8 +364,7 @@ with sync_playwright() as p:
 
     # Email sign-in: make an account with just an email and a code.
     ctx4, pg4 = page_for(b, 390, 844)
-    pg4.goto(SITE); pg4.evaluate("localStorage.clear()"); pg4.reload(); pg4.wait_for_timeout(500)
-    pg4.click("#acctBtn")
+    pg4.goto(SITE); pg4.evaluate("localStorage.clear()"); pg4.reload(); pg4.wait_for_selector("#emailIn", timeout=10000)
     ok("sign-in offers email first, then Google", pg4.is_visible("#emailIn") and "Continue with Google" in pg4.inner_text("#acctBody"))
     ok("sign-in says the minimum age", "16 or older" in pg4.inner_text("#acctBody"))
     rq = urllib.request.Request(API + "/auth/email/start", data=json.dumps({"email": "bot@example.com"}).encode(), headers={"Content-Type": "application/json", "Origin": "http://localhost:8000"}, method="POST")
@@ -428,6 +429,26 @@ with sync_playwright() as p:
     try: urllib.request.urlopen(r); reused = True
     except urllib.error.HTTPError as e: reused = e.code != 400
     ok("a used code can't be used again", not reused)
+
+    # Stay anonymous: a real account with an AdjectiveAnimal name, remembered in this browser.
+    rq = urllib.request.Request(API + "/auth/anonymous", data=b"{}", headers={"Content-Type": "application/json", "Origin": "http://localhost:8000"}, method="POST")
+    try: urllib.request.urlopen(rq); bot = (200, "")
+    except urllib.error.HTTPError as e: bot = (e.code, json.loads(e.read()).get("error"))
+    ok("an anonymous account isn't made without passing the bot check", bot == (403, "bot_check"), bot)
+    ctx5, pg5 = page_for(b, 390, 844)
+    pg5.goto(SITE); pg5.evaluate("localStorage.clear()"); pg5.reload(); pg5.wait_for_selector("#anonGo", timeout=10000)
+    pg5.click("#anonGo"); wait_js(pg5, "/^[A-Z][a-z]+[A-Z][a-z]+$/.test(document.getElementById('acctBtn').textContent)", 15000)
+    anon_name = pg5.inner_text("#acctBtn")
+    ok("Stay anonymous signs in with an AdjectiveAnimal name", bool(re.match(r"^[A-Z][a-z]+[A-Z][a-z]+$", anon_name)), anon_name)
+    pg5.wait_for_selector("#acctBirth", state="visible", timeout=5000)
+    ok("an anonymous account is asked for a birthday too, and told it's tied to this browser", "no way back in" in pg5.inner_text("#acctBody") and "anonymous" in pg5.inner_text("#acctBody"))
+    pg5.keyboard.press("Escape"); pg5.reload(); pg5.wait_for_timeout(800)
+    ok("an anonymous account is remembered: no sign-in on the next visit", not pg5.is_visible("#acct") and pg5.inner_text("#acctBtn") == anon_name)
+    pg5.click("#acctBtn"); pg5.click("#logoutBtn")
+    ok("signing out of an anonymous account asks for a second press", pg5.is_visible("#acct") and "can't sign back in" in pg5.inner_text("#logoutBtn"))
+    pg5.click("#logoutBtn"); pg5.wait_for_timeout(500)
+    ok("after signing out, sign-in opens again and can't be closed", pg5.is_visible("#anonGo") and not pg5.is_visible("#acctClose"))
+    ctx5.close()
 
     # Admin page: sign in with Google using the same email; it reaches the same account.
     urllib.request.urlopen("http://127.0.0.1:9300/as-admin").read()

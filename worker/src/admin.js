@@ -18,9 +18,11 @@ export async function adminApi(env, user, path, method, body, url, json) {
       runsThisMonth: await one("SELECT COUNT(*) AS n FROM usage WHERE task IN (" + inRuns + ") AND created_at >= ?", ...runTasks, monthStart()),
       claudeCallsThisMonth: await one("SELECT COUNT(*) AS n FROM usage WHERE created_at >= ?", monthStart()),
       savedResumes: await one("SELECT COUNT(*) AS n FROM saved_resumes"),
-      // Claude spend this month by step, from the usage Claude reported for each call.
-      spend: (await env.DB.prepare("SELECT task, COUNT(*) AS calls, SUM(in_tokens) AS input, SUM(out_tokens) AS output, SUM(cost_micro) AS cost FROM usage WHERE created_at >= ? GROUP BY task ORDER BY cost DESC").bind(monthStart()).all()).results || [],
-      events: (await env.DB.prepare("SELECT day, kind, code, n FROM events WHERE day >= ? ORDER BY day DESC, kind, n DESC").bind(new Date(now - 14 * DAY).toISOString().slice(0, 10)).all()).results || []
+      // Claude spend this month by step, from the usage Claude reported for each call. "priced" leaves out
+      // calls still answering or stopped by the visitor (no cost recorded), so averages aren't pulled down.
+      spend: (await env.DB.prepare("SELECT task, COUNT(*) AS calls, SUM(cost_micro > 0) AS priced, SUM(in_tokens) AS input, SUM(out_tokens) AS output, SUM(cost_micro) AS cost FROM usage WHERE created_at >= ? GROUP BY task ORDER BY cost DESC").bind(monthStart()).all()).results || [],
+      // Today and the 13 days before it: 14 days.
+      events: (await env.DB.prepare("SELECT day, kind, code, n FROM events WHERE day >= ? ORDER BY day DESC, kind, n DESC").bind(new Date(now - 13 * DAY).toISOString().slice(0, 10)).all()).results || []
     });
   }
   if (path === "/api/admin/users" && method === "GET") {
@@ -37,7 +39,7 @@ export async function adminApi(env, user, path, method, body, url, json) {
   }
   // Problem reports from the site, newest first.
   if (path === "/api/admin/reports" && method === "GET") {
-    const rows = (await env.DB.prepare("SELECT r.id, r.created_at, r.message, r.details, r.reply_to, r.status, u.email AS user_email FROM reports r LEFT JOIN users u ON u.id = r.user_id ORDER BY r.created_at DESC LIMIT 50").all()).results || [];
+    const rows = (await env.DB.prepare("SELECT r.id, r.created_at, r.message, r.details, r.reply_to, r.status, u.email AS user_email, u.name AS user_name FROM reports r LEFT JOIN users u ON u.id = r.user_id ORDER BY r.created_at DESC LIMIT 50").all()).results || [];
     return json(200, { reports: rows });
   }
   if (path === "/api/admin/report" && method === "POST") {

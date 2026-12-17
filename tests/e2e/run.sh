@@ -16,7 +16,7 @@ node tests/e2e/mocks.mjs > /tmp/rt-mocks.log 2>&1 & MOCKS=$!
 for i in $(seq 1 60); do curl -s localhost:8787/api/health >/dev/null 2>&1 && curl -s localhost:8000/ >/dev/null 2>&1 && break; sleep 1; done
 # ONLY=e2e or ONLY=nav runs one of the two scripts.
 [ "$ONLY" = nav ] || python3 tests/e2e/e2e.py || E2E_FAILED=1
-# nav.py signs in as the same test user, so let the per-minute rate limit window from e2e.py pass first.
+# Let the per-minute rate limit windows from e2e.py pass before nav.py starts.
 [ -n "$ONLY" ] || sleep 61
 [ "$ONLY" = e2e ] || python3 tests/e2e/nav.py
 [ -z "$E2E_FAILED" ]
